@@ -1,0 +1,192 @@
+require "./spec_helper"
+require "file_utils"
+
+describe SSHBridge::Valid do
+  it "accepts host names and rejects injection attempts" do
+    SSHBridge::Valid.name?("mainframe").should be_true
+    SSHBridge::Valid.name?("fedora-laptop").should be_true
+    SSHBridge::Valid.name?("Mainframe").should be_false
+    SSHBridge::Valid.name?("a b").should be_false
+    SSHBridge::Valid.name?("x\nProxyCommand evil").should be_false
+    SSHBridge::Valid.name?("-o").should be_false
+  end
+
+  it "accepts public keys without comments or options" do
+    SSHBridge::Valid.key?(USER_KEY).should be_true
+    SSHBridge::Valid.key?("#{USER_KEY} comment").should be_false
+    SSHBridge::Valid.key?("command=\"x\" #{USER_KEY}").should be_false
+  end
+
+  it "checks users, ports and addresses" do
+    SSHBridge::Valid.user?("spaceman").should be_true
+    SSHBridge::Valid.user?("root;rm").should be_false
+    SSHBridge::Valid.port?(22).should be_true
+    SSHBridge::Valid.port?(0).should be_false
+    SSHBridge::Valid.address?("192.168.0.42").should be_true
+    SSHBridge::Valid.address?("mainframe").should be_false
+  end
+end
+
+describe SSHBridge::Pairing do
+  it "derives the same six-digit code on both sides" do
+    code = SSHBridge::Pairing.code("a", "b")
+    code.should match(/\A\d{3} \d{3}\z/)
+    SSHBridge::Pairing.code("a", "b").should eq(code)
+    SSHBridge::Pairing.code("b", "a").should_not eq(code)
+  end
+
+  it "pairs two instances over loopback" do
+    SpecEnv.with_temp_home do |home|
+      config = SSHBridge::Config.from_yaml("name: alpha\npair_port: 24899")
+      responder_config = SSHBridge::Config.from_yaml("name: beta\npair_port: 24899")
+      codes = Channel(String).new(2)
+      result = Channel(SSHBridge::Peer | Exception).new
+
+      spawn do
+        peer = SSHBridge::Pairing.new(responder_config) { |_, code| codes.send(code); true }.accept
+        result.send(peer)
+      rescue ex
+        result.send(ex)
+      end
+      sleep 100.milliseconds
+
+      expect_raises(SSHBridge::Error, /uses this machine's name/) do
+        # both instances share one HOME here, so the responder's name is
+        # used to prove the self-pairing guard; pair as a distinct name next
+        SSHBridge::Pairing.new(SSHBridge::Config.from_yaml("name: beta\npair_port: 24899")) { true }.initiate("127.0.0.1")
+      end
+      result.receive.should be_a(Exception)
+
+      spawn do
+        peer = SSHBridge::Pairing.new(responder_config) { |_, code| codes.send(code); true }.accept
+        result.send(peer)
+      rescue ex
+        result.send(ex)
+      end
+      sleep 100.milliseconds
+
+      peer = SSHBridge::Pairing.new(config) { |_, code| codes.send(code); true }.initiate("127.0.0.1")
+      remote = result.receive.as(SSHBridge::Peer)
+      peer.name.should eq("beta")
+      remote.name.should eq("alpha")
+      peer.address.should eq("127.0.0.1")
+      codes.receive.should eq(codes.receive)
+
+      SSHBridge::PeerStore.load.peers.keys.sort.should eq(%w(alpha beta))
+      File.read(home / ".ssh" / "authorized_keys").should contain("sshbridge:alpha")
+      File.read(SSHBridge::Paths.ssh_config).should contain("Host beta")
+    end
+  end
+
+  it "aborts when the user rejects the code" do
+    SpecEnv.with_temp_home do
+      result = Channel(Exception?).new
+      spawn do
+        SSHBridge::Pairing.new(SSHBridge::Config.from_yaml("name: beta\npair_port: 24898")) { true }.accept
+        result.send(nil)
+      rescue ex
+        result.send(ex)
+      end
+      sleep 100.milliseconds
+      expect_raises(SSHBridge::Error, /rejected here/) do
+        SSHBridge::Pairing.new(SSHBridge::Config.from_yaml("name: alpha\npair_port: 24898")) { false }.initiate("127.0.0.1")
+      end
+      result.receive.not_nil!.message.should match(/rejected by alpha/)
+      SSHBridge::PeerStore.load.peers.should be_empty
+    end
+  end
+end
+
+describe SSHBridge::SSH do
+  it "strips key comments" do
+    SSHBridge::SSH.public_key("#{USER_KEY} user@host\n").should eq(USER_KEY)
+  end
+
+  it "renders a pinned host block per peer" do
+    SpecEnv.with_temp_home do
+      config = SSHBridge::SSH.render([sample_peer])
+      config.should contain("Host mainframe\n")
+      config.should contain("  HostName 192.168.0.42\n")
+      config.should contain("  HostKeyAlias sshbridge-mainframe\n")
+      config.should contain("  StrictHostKeyChecking yes\n")
+    end
+  end
+
+  it "includes the generated config once" do
+    SpecEnv.with_temp_home do |home|
+      File.write(home / ".ssh" / "config", "Host other\n") rescue (Dir.mkdir_p(home / ".ssh"); File.write(home / ".ssh" / "config", "Host other\n"))
+      2.times { SSHBridge::SSH.include_config }
+      lines = File.read_lines(home / ".ssh" / "config")
+      lines.first.should eq("Include #{SSHBridge::Paths.ssh_config}")
+      lines.count(&.starts_with?("Include")).should eq(1)
+      lines.should contain("Host other")
+    end
+  end
+end
+
+describe SSHBridge::Registry do
+  it "restricts logins to the peer's subnet" do
+    SSHBridge::Registry.from_pattern("192.168.0.42").should eq("192.168.0.*")
+    SSHBridge::Registry.authorized_entry(sample_peer).should start_with(%(from="192.168.0.*",no-agent-forwarding))
+  end
+
+  it "adds and removes every trust artifact" do
+    SpecEnv.with_temp_home do |home|
+      Dir.mkdir_p(home / ".ssh")
+      File.write(home / ".ssh" / "authorized_keys", "ssh-ed25519 AAAA other\n")
+      SSHBridge::Registry.add(sample_peer)
+      SSHBridge::Registry.add(sample_peer("mainframe", "192.168.0.50"))
+
+      keys = File.read_lines(home / ".ssh" / "authorized_keys")
+      keys.size.should eq(2)
+      File.read(SSHBridge::Paths.known_hosts).should eq("sshbridge-mainframe #{HOST_KEY}\n")
+      SSHBridge::PeerStore.load.fetch("mainframe").address.should eq("192.168.0.50")
+
+      SSHBridge::Registry.remove("mainframe")
+      File.read_lines(home / ".ssh" / "authorized_keys").should eq(["ssh-ed25519 AAAA other"])
+      File.read(SSHBridge::Paths.known_hosts).should be_empty
+      File.read(SSHBridge::Paths.ssh_config).should_not contain("Host mainframe")
+      expect_raises(SSHBridge::Error, /not paired/) { SSHBridge::Registry.remove("mainframe") }
+    end
+  end
+end
+
+describe SSHBridge::Beacon do
+  it "round-trips and rejects malformed beacons" do
+    beacon = SSHBridge::Beacon.new("abcd", "laptop", "spaceman", 22)
+    SSHBridge::Beacon.parse?(beacon.to_json).try(&.name).should eq("laptop")
+    SSHBridge::Beacon.parse?("garbage").should be_nil
+    SSHBridge::Beacon.parse?(%({"v":1,"id":"x","name":"A B","user":"u","port":22})).should be_nil
+    SSHBridge::Beacon.parse?(%({"v":2,"id":"x","name":"a","user":"u","port":22})).should be_nil
+  end
+end
+
+describe SSHBridge::Config do
+  it "uses defaults and validates" do
+    SpecEnv.with_temp_home do
+      config = SSHBridge::Config.load
+      config.discovery_port.should eq(24801)
+      config.online_window.should eq(15.seconds)
+      expect_raises(SSHBridge::Error, /invalid name/) { SSHBridge::Config.from_yaml("name: 'Bad Name'") }
+    end
+  end
+end
+
+describe SSHBridge::Format do
+  it "formats durations and tables" do
+    SSHBridge::Format.duration(42.seconds).should eq("42s")
+    SSHBridge::Format.duration(5.minutes).should eq("5m")
+    SSHBridge::Format.duration(3.hours).should eq("3h")
+    SSHBridge::Format.duration(49.hours).should eq("2d")
+    SSHBridge::Format.ago(nil).should eq("never")
+    SSHBridge::Format.table(%w(A BB), [%w(xxx y)]).should eq("A    BB\nxxx  y\n")
+  end
+end
+
+describe SSHBridge::Service do
+  it "renders a unit that runs this binary's daemon" do
+    unit = SSHBridge::Service.unit_content
+    unit.should contain("ExecStart=#{Process.executable_path} daemon")
+    unit.should contain("WantedBy=default.target")
+  end
+end

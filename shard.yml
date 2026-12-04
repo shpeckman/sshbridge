@@ -1,0 +1,17 @@
+name: sshbridge
+version: 0.1.0
+
+authors:
+  - shpeckman <244815814+shpeckman@users.noreply.github.com>
+
+description: |
+  LAN SSH bridge daemon: peer discovery, pairing, persistent connections,
+  file transfer and remote commands on top of OpenSSH.
+
+targets:
+  sshbridge:
+    main: src/sshbridge.cr
+
+crystal: '>= 1.21.0'
+
+license: MIT

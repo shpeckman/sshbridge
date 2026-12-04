@@ -1,0 +1,67 @@
+require "json"
+
+module SSHBridge
+  # :nodoc:
+  class Peer
+    include JSON::Serializable
+
+    getter name : String
+    getter user : String
+    getter port : Int32
+    property address : String
+    getter host_key : String
+    getter user_key : String
+    getter paired_at : Time
+
+    def initialize(@name, @user, @port, @address, @host_key, @user_key, @paired_at = Time.utc)
+    end
+
+    def host_alias : String
+      "sshbridge-#{name}"
+    end
+  end
+
+  # :nodoc:
+  class PeerStore
+    getter peers : Hash(String, Peer)
+
+    def initialize(@peers = {} of String => Peer)
+    end
+
+    def self.load : PeerStore
+      path = Paths.peers_file
+      return new unless File.exists?(path)
+      new(Array(Peer).from_json(File.read(path)).to_h { |peer| {peer.name, peer} })
+    rescue ex : JSON::ParseException
+      raise Error.new("#{Paths.peers_file}: #{ex.message}")
+    end
+
+    def save : Nil
+      Files.write(Paths.peers_file, values.to_pretty_json)
+    end
+
+    def []?(name : String) : Peer?
+      @peers[name]?
+    end
+
+    def fetch(name : String) : Peer
+      @peers[name]? || raise Error.new("'#{name}' is not paired (paired: #{names_list}). Pair first: sshbridge pair #{name}")
+    end
+
+    def add(peer : Peer) : Nil
+      @peers[peer.name] = peer
+    end
+
+    def delete(name : String) : Peer?
+      @peers.delete(name)
+    end
+
+    def values : Array(Peer)
+      @peers.values
+    end
+
+    private def names_list : String
+      @peers.empty? ? "none" : @peers.keys.join(", ")
+    end
+  end
+end

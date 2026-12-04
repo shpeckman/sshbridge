@@ -1,0 +1,102 @@
+require "system/user"
+
+module SSHBridge
+  # :nodoc:
+  #
+  # Every file location the bridge reads or writes, resolved from the
+  # environment on each call so specs can redirect HOME and XDG dirs.
+  module Paths
+    extend self
+
+    def ssh_dir : Path
+      Path.home / ".ssh"
+    end
+
+    def identity : Path
+      ssh_dir / "sshbridge_ed25519"
+    end
+
+    def user_ssh_config : Path
+      ssh_dir / "config"
+    end
+
+    def authorized_keys : Path
+      ssh_dir / "authorized_keys"
+    end
+
+    def config_home : Path
+      Path[ENV["XDG_CONFIG_HOME"]?.presence || (Path.home / ".config").to_s]
+    end
+
+    def config_dir : Path
+      config_home / "sshbridge"
+    end
+
+    def user_unit : Path
+      config_home / "systemd" / "user" / "sshbridge.service"
+    end
+
+    # Records which firewall backend `sshbridge enable` opened ports on.
+    def firewall_stamp : Path
+      config_dir / "firewall"
+    end
+
+    def config_file : Path
+      config_dir / "config.yml"
+    end
+
+    def peers_file : Path
+      config_dir / "peers.json"
+    end
+
+    def ssh_config : Path
+      config_dir / "ssh_config"
+    end
+
+    def known_hosts : Path
+      config_dir / "known_hosts"
+    end
+
+    def runtime_dir : Path
+      if base = ENV["XDG_RUNTIME_DIR"]?.presence
+        Path[base, "sshbridge"]
+      else
+        Path["/tmp", "sshbridge-#{LibC.getuid}"]
+      end
+    end
+
+    def control_socket : Path
+      runtime_dir / "control.sock"
+    end
+
+    def master_socket(peer : String) : Path
+      runtime_dir / "#{peer}.sock"
+    end
+
+    def username : String
+      System::User.find_by(id: LibC.getuid.to_s).username
+    end
+  end
+
+  # :nodoc:
+  module Files
+    extend self
+
+    # Replaces *path* atomically with *content*, creating its directory.
+    def write(path : Path, content : String, mode : Int32 = 0o600) : Nil
+      Dir.mkdir_p(path.parent, 0o700)
+      temp = Path["#{path}.tmp"]
+      File.write(temp, content, perm: mode)
+      File.chmod(temp, mode)
+      File.rename(temp, path)
+    end
+
+    def lines(path : Path) : Array(String)
+      File.exists?(path) ? File.read_lines(path) : [] of String
+    end
+
+    def write_lines(path : Path, lines : Array(String)) : Nil
+      write(path, lines.join { |line| "#{line}\n" })
+    end
+  end
+end

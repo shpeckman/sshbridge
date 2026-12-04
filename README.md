@@ -1,0 +1,126 @@
+# sshbridge
+
+LAN SSH bridge between your own machines. A small daemon on each machine finds
+the others on the local network, pairs them once with a confirmation code, and
+keeps a warm OpenSSH connection open so shells, commands and file copies start
+instantly. All transport and crypto is OpenSSH; sshbridge only manages keys,
+config and connections.
+
+## Requirements
+
+- Linux with systemd, OpenSSH client and server (`sshd` running), `rsync`
+- Crystal >= 1.21 to build
+- Both machines on the same LAN (UDP broadcast)
+
+## Install
+
+```sh
+make install          # builds and installs /usr/local/bin/sshbridge (sudo)
+sshbridge enable      # sets up this machine
+```
+
+`sshbridge enable` performs every step that is not done yet and prints `ok`,
+`done` or `skipped` per step, so rerunning it is safe:
+
+- writes the systemd user service (pointing at this binary) and starts it
+- enables and starts the OpenSSH server (`sshd.service` or `ssh.service`)
+- opens 22/tcp, 24801/udp (discovery) and 24802/tcp (pairing) on firewalld or
+  ufw, when one of them is active
+- with `--linger`: keeps the daemon running while you are logged out
+
+Steps that need root are listed with their exact commands and run through
+`sudo` only after you answer `y`.
+
+`sshbridge disable` stops and removes the service and closes 24801/udp and
+24802/tcp again. sshd and port 22 stay as they are. `make uninstall` runs
+`disable` and removes the binary.
+
+## Pairing
+
+On machine A:
+
+```sh
+sshbridge pair
+```
+
+On machine B, within 120 seconds:
+
+```sh
+sshbridge pair a            # A's name as shown in `sshbridge status`, or its IP
+```
+
+Both terminals show the same six-digit code. Answer `y` on both if they match.
+Afterwards each side can `ssh <name>` the other, with or without sshbridge.
+
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `sshbridge enable [--linger]` | Sets up service, sshd, firewall (see Install) |
+| `sshbridge disable` | Removes the service, closes discovery/pairing ports |
+| `sshbridge restart` | Restarts the service, e.g. after config changes |
+| `sshbridge status` | Daemon uptime, service and sshd state, every discovered or paired peer: LAN presence, link state, latency, last error |
+| `sshbridge peers` | Paired peers with login and pairing date |
+| `sshbridge pair [PEER\|IP]` | Waits for a request, or pairs with PEER |
+| `sshbridge unpair PEER` | Revokes PEER's key and forgets it (run on both sides) |
+| `sshbridge connect PEER` | Interactive shell on PEER |
+| `sshbridge run PEER [--] CMD...` | Runs CMD on PEER; exits with CMD's status; allocates a TTY when interactive |
+| `sshbridge send PEER PATH... [--to DIR]` | Copies files/directories to DIR on PEER (default: PEER's inbox) |
+| `sshbridge get PEER PATH... [--to DIR]` | Copies remote PATHs to local DIR (default: local inbox) |
+| `sshbridge daemon` | Runs the daemon in the foreground |
+| `sshbridge version` / `help` | |
+
+Remote paths are relative to the remote home directory. Transfers use
+`rsync --archive --partial`, so interrupted copies resume when rerun.
+`--to` directories are created when missing.
+
+Example:
+
+```sh
+sshbridge send mainframe ~/Pictures/wallpaper.png
+sshbridge get mainframe Documents/notes.md --to /tmp
+sshbridge run mainframe -- sudo pacman -Syu
+sshbridge run mainframe df -h
+```
+
+Exit codes: `0` success, `1` sshbridge error, `2` usage error; `run`, `send`,
+`get` and `connect` exit with ssh's/rsync's status.
+
+## Configuration
+
+Optional `~/.config/sshbridge/config.yml`:
+
+```yaml
+name: laptop            # peer name, default: hostname (lowercase, a-z 0-9 -)
+discovery_port: 24801   # UDP
+pair_port: 24802        # TCP
+announce_interval: 5    # seconds; peers go offline after 3 missed beacons
+ssh_port: 22            # port of this machine's sshd, announced to peers
+inbox: Downloads        # default send/get directory, relative to home
+```
+
+Restart the daemon after changes: `sshbridge restart`.
+
+## Files
+
+| Path | Contents |
+| --- | --- |
+| `~/.ssh/sshbridge_ed25519` | Client key used for peers |
+| `~/.ssh/authorized_keys` | One line per peer, tagged `sshbridge:<name>` |
+| `~/.ssh/config` | Gets `Include ~/.config/sshbridge/ssh_config` on first pairing |
+| `~/.config/sshbridge/peers.json` | Paired peers |
+| `~/.config/sshbridge/ssh_config` | Generated `Host` blocks (regenerated; do not edit) |
+| `~/.config/sshbridge/known_hosts` | Pinned host keys of peers |
+| `$XDG_RUNTIME_DIR/sshbridge/` | Control socket and connection sockets |
+
+## Security
+
+- Pairing exchanges keys only after both users confirm the same code; the code
+  is derived from both sides' keys, so a machine in the middle shows a
+  different code.
+- Peer keys only log in from the peer's /24 subnet, without agent or X11
+  forwarding. Host keys are pinned; changed host keys are refused.
+- Discovery beacons only update the address of an already paired peer; the
+  pinned host key still has to match.
+- Everything runs as your user; nothing listens except sshd, discovery and the
+  short pairing window.
