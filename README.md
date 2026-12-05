@@ -143,7 +143,8 @@ Claude Code:
 ```
 
 Use the checkout path instead of `shpeckman/sshbridge` to install from a local
-clone.
+clone. From a shell, `tools/install-plugin.sh` installs the plugin, or updates
+it to the newest commit on GitHub; restart Claude Code afterwards.
 
 Kimi Code CLI, from a clone:
 

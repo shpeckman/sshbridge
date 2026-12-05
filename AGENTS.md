@@ -29,6 +29,8 @@ OpenSSH keys, config and persistent connections between them.
 (`- NAME: USER@ADDRESS, ROUTE`) or nothing. Claude Code installs it from the
 repository marketplace (`.claude-plugin/marketplace.json`, plugin
 `sshbridge@sshbridge`); Kimi Code with `/plugins install <clone>/agent`.
+`tools/install-plugin.sh` installs or updates the Claude Code plugin from
+GitHub non-interactively (exit 2 on arguments); restart sessions afterwards.
 
 ## Commands an agent can use non-interactively
 
