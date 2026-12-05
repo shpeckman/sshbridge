@@ -10,7 +10,8 @@ config and connections.
 
 - Linux with systemd, OpenSSH client and server (`sshd` running), `rsync`
 - Crystal >= 1.21 to build
-- Both machines on the same LAN (UDP broadcast)
+- Both machines on the same LAN (UDP broadcast), or both on one
+  [Tailscale](https://tailscale.com) tailnet for use away from home
 
 ## Install
 
@@ -52,6 +53,23 @@ sshbridge pair a            # A's name as shown in `sshbridge status`, or its IP
 Both terminals show the same six-digit code. Answer `y` on both if they match.
 Afterwards each side can `ssh <name>` the other, with or without sshbridge.
 
+## Away from the LAN (Tailscale)
+
+Install Tailscale on both machines and log both into the same account:
+
+```sh
+sudo systemctl enable --now tailscaled && sudo tailscale up
+```
+
+Pairing records each side's tailnet address (`tailscale ip -4`). Machines that
+were paired before Tailscale was up must pair again. To pair while apart, pass
+the other machine's tailnet IP: `sshbridge pair 100.x.y.z`.
+
+The daemon then routes each peer automatically: over the LAN while the peer's
+beacons arrive, over the tailnet otherwise. `ssh <name>`, `run`, `send` and
+`get` work the same on either route. `sshbridge peers` shows the stored
+tailnet address.
+
 ## Commands
 
 | Command | Does |
@@ -59,7 +77,7 @@ Afterwards each side can `ssh <name>` the other, with or without sshbridge.
 | `sshbridge enable [--linger]` | Sets up service, sshd, firewall (see Install) |
 | `sshbridge disable` | Removes the service, closes discovery/pairing ports |
 | `sshbridge restart` | Restarts the service, e.g. after config changes |
-| `sshbridge status` | Daemon uptime, service and sshd state, every discovered or paired peer: LAN presence, link state, latency, last error |
+| `sshbridge status` | Daemon uptime, service and sshd state, every discovered or paired peer: current address, reachability, link state, latency, last error |
 | `sshbridge peers` | Paired peers with login and pairing date |
 | `sshbridge pair [PEER\|IP]` | Waits for a request, or pairs with PEER |
 | `sshbridge unpair PEER` | Revokes PEER's key and forgets it (run on both sides) |
@@ -118,8 +136,8 @@ Restart the daemon after changes: `sshbridge restart`.
 - Pairing exchanges keys only after both users confirm the same code; the code
   is derived from both sides' keys, so a machine in the middle shows a
   different code.
-- Peer keys only log in from the peer's /24 subnet, without agent or X11
-  forwarding. Host keys are pinned; changed host keys are refused.
+- Peer keys only log in from the peer's /24 subnet or the tailnet range
+  (100.64.0.0/10), without agent or X11 forwarding. Host keys are pinned; changed host keys are refused.
 - Discovery beacons only update the address of an already paired peer; the
   pinned host key still has to match.
 - Everything runs as your user; nothing listens except sshd, discovery and the

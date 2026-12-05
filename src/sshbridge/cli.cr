@@ -100,9 +100,9 @@ module SSHBridge
       peers = PeerStore.load.values
       return puts "no paired peers" if peers.empty?
       rows = peers.map do |peer|
-        [peer.name, "#{peer.user}@#{peer.address}:#{peer.port}", peer.paired_at.to_local.to_s("%Y-%m-%d %H:%M")]
+        [peer.name, "#{peer.user}@#{peer.address}:#{peer.port}", peer.tailnet || "-", peer.paired_at.to_local.to_s("%Y-%m-%d %H:%M")]
       end
-      print Format.table(%w(PEER LOGIN PAIRED), rows)
+      print Format.table(%w(PEER LOGIN TAILNET PAIRED), rows)
     end
 
     def enable(args : Array(String)) : Nil
@@ -188,7 +188,7 @@ module SSHBridge
       return target if Valid.address?(target)
       raise Error.new("'#{target}' is neither a peer name nor an IP address") unless Valid.name?(target)
       peer = Control.status.peers.find { |candidate| candidate.name == target && candidate.online }
-      peer.try(&.address) || raise Error.new("'#{target}' is not on the LAN right now; pass its IP address instead")
+      peer.try(&.address) || raise Error.new("'#{target}' is not reachable right now; pass its LAN or Tailscale IP instead")
     end
 
     private def confirm(name : String, code : String) : Bool

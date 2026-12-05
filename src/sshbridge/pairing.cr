@@ -15,18 +15,20 @@ module SSHBridge
     getter port : Int32
     getter user_key : String
     getter host_key : String
+    getter tailnet : String?
     getter nonce : String
 
-    def initialize(@name, @user, @port, @user_key, @host_key, @nonce = Random::Secure.hex(16))
+    def initialize(@name, @user, @port, @user_key, @host_key, @tailnet = nil, @nonce = Random::Secure.hex(16))
     end
 
     def valid? : Bool
       Valid.name?(name) && Valid.user?(user) && Valid.port?(port) &&
-        Valid.key?(user_key) && Valid.key?(host_key) && nonce.size == 32
+        Valid.key?(user_key) && Valid.key?(host_key) && nonce.size == 32 &&
+        (tailnet.try { |address| Tailnet.includes?(address) } != false)
     end
 
     def to_peer(address : String) : Peer
-      Peer.new(name, user, port, address, host_key, user_key)
+      Peer.new(name, user, port, address, host_key, user_key, tailnet || (address if Tailnet.includes?(address)))
     end
   end
 
@@ -126,7 +128,7 @@ module SSHBridge
 
     private def own_hello : Hello
       Hello.new(@config.name, Paths.username, @config.ssh_port,
-        SSH.identity("sshbridge@#{@config.name}"), SSH.host_key)
+        SSH.identity("sshbridge@#{@config.name}"), SSH.host_key, Tailnet.address)
     end
 
     private def send(socket : TCPSocket, line : String) : Nil

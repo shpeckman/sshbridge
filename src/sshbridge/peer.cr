@@ -12,8 +12,18 @@ module SSHBridge
     getter host_key : String
     getter user_key : String
     getter paired_at : Time
+    property tailnet : String?
 
-    def initialize(@name, @user, @port, @address, @host_key, @user_key, @paired_at = Time.utc)
+    # Set by the daemon while the peer is only reachable over the tailnet.
+    @[JSON::Field(ignore: true)]
+    property? via_tailnet : Bool = false
+
+    def initialize(@name, @user, @port, @address, @host_key, @user_key, @tailnet = nil, @paired_at = Time.utc)
+    end
+
+    # Returns the address ssh connects to on the current route.
+    def host : String
+      via_tailnet? ? (tailnet || address) : address
     end
 
     def host_alias : String

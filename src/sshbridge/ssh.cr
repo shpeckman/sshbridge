@@ -68,7 +68,7 @@ module SSHBridge
 
     private def options(peer : Peer) : Array({String, String})
       [
-        {"HostName", peer.address},
+        {"HostName", peer.host},
         {"Port", peer.port.to_s},
         {"User", peer.user},
         {"IdentityFile", Paths.identity.to_s},

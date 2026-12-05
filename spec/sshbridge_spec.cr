@@ -112,6 +112,16 @@ describe SSHBridge::SSH do
     end
   end
 
+  it "routes over the tailnet when off the LAN" do
+    SpecEnv.with_temp_home do
+      peer = sample_peer
+      peer.tailnet = "100.101.102.103"
+      SSHBridge::SSH.render([peer]).should contain("  HostName 192.168.0.42\n")
+      peer.via_tailnet = true
+      SSHBridge::SSH.render([peer]).should contain("  HostName 100.101.102.103\n")
+    end
+  end
+
   it "includes the generated config once" do
     SpecEnv.with_temp_home do |home|
       File.write(home / ".ssh" / "config", "Host other\n") rescue (Dir.mkdir_p(home / ".ssh"); File.write(home / ".ssh" / "config", "Host other\n"))
@@ -125,9 +135,10 @@ describe SSHBridge::SSH do
 end
 
 describe SSHBridge::Registry do
-  it "restricts logins to the peer's subnet" do
-    SSHBridge::Registry.from_pattern("192.168.0.42").should eq("192.168.0.*")
-    SSHBridge::Registry.authorized_entry(sample_peer).should start_with(%(from="192.168.0.*",no-agent-forwarding))
+  it "restricts logins to the peer's subnet and the tailnet" do
+    SSHBridge::Registry.from_pattern("192.168.0.42").should eq("192.168.0.*,100.64.0.0/10")
+    SSHBridge::Registry.from_pattern("100.101.102.103").should eq("100.64.0.0/10")
+    SSHBridge::Registry.authorized_entry(sample_peer).should start_with(%(from="192.168.0.*,100.64.0.0/10",no-agent-forwarding))
   end
 
   it "adds and removes every trust artifact" do
@@ -188,5 +199,14 @@ describe SSHBridge::Service do
     unit = SSHBridge::Service.unit_content
     unit.should contain("ExecStart=#{Process.executable_path} daemon")
     unit.should contain("WantedBy=default.target")
+  end
+end
+
+describe SSHBridge::Tailnet do
+  it "recognizes tailnet addresses" do
+    SSHBridge::Tailnet.includes?("100.64.0.1").should be_true
+    SSHBridge::Tailnet.includes?("100.127.255.254").should be_true
+    SSHBridge::Tailnet.includes?("100.128.0.1").should be_false
+    SSHBridge::Tailnet.includes?("192.168.0.42").should be_false
   end
 end
