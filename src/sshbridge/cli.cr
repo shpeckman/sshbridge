@@ -34,6 +34,10 @@ module SSHBridge
       Command.new("run", "[-d] PEER CMD...", "Run CMD on PEER; flags after CMD belong to CMD", 2, nil,
         flags: [Flag.new('d', "detach", nil, "Run as a background job (see: sshbridge jobs)")], args: [Arg::Peer, Arg::Text], passthrough: 1,
         examples: ["sshbridge run mainframe df -h", "sshbridge run mainframe -d make -j8"]) { |inv| CLI.run_remote(inv.args.first, inv.args[1..], inv.flag?("detach")) },
+      Command.new("dock", "[open|run|read|interrupt|close] PEER [-T SECONDS] [CMD...]", "Drive a shell on PEER in a kitty window docked below this one (default: open)", 1, nil,
+        flags: [Flag.new('T', "timeout", "SECONDS", "How long run waits for CMD (default: 60)")], args: [Arg::Choice, Arg::Peer, Arg::Text],
+        choices: DOCK_ACTIONS, passthrough: 2,
+        examples: ["sshbridge dock mainframe", "sshbridge dock run mainframe make -j8", "sshbridge dock read mainframe", "sshbridge dock close mainframe"]) { |inv| CLI.dock(inv.args, inv.value("timeout")) },
       Command.new("cp", "[-a] [-w] SOURCE... DEST", "Copy between here and a peer, scp style; PEER:PATH marks the remote side", 2, nil,
         flags: [ALL, WAIT], args: [Arg::Location],
         examples: ["sshbridge cp report.pdf mainframe:     # to the peer's inbox", "sshbridge cp mainframe:logs/ .", "sshbridge cp -w a.iso b.iso mainframe:/srv/iso/"]) { |inv| CLI.copy(inv.args, inv.flag?("wait"), inv.flag?("all")) },
@@ -65,6 +69,9 @@ module SSHBridge
       Command.new("context", "", "Print the paired peers as context for a coding agent's session", hidden: true) { CLI.context },
       Command.new("__complete", "LINE", "Print completions for a command line", 1, 1, passthrough: 0, hidden: true) { |inv| puts Completion.candidates(inv.args.first).join('\n') },
     ]
+
+    DOCK_ACTIONS = %w(open run read interrupt close)
+    DOCK_TIMEOUT = 60
 
     WATCH_EVERY   = 1.second
     DEFAULT_LINES = 50
@@ -203,6 +210,21 @@ module SSHBridge
       return queue(Job.remote(name, command), false) if detach
       tty = STDIN.tty? && STDOUT.tty? ? "-t" : "-T"
       Process.exec("ssh", SSH.args(tty, "--", name, SSH.command(command)))
+    end
+
+    def dock(args : Array(String), timeout : String?) : Nil
+      action = DOCK_ACTIONS.includes?(args.first) ? args.shift : "open"
+      name = args.shift? || raise UsageError.new("missing argument", "dock")
+      raise UsageError.new("missing CMD", "dock") if action == "run" && args.empty?
+      raise UsageError.new("too many arguments", "dock") if action != "run" && !args.empty?
+      PeerStore.load.fetch(name)
+      case action
+      when "open"      then puts "dock #{Dock.open(name)}: #{name}"
+      when "run"       then exit Dock.run(name, args, seconds(timeout))
+      when "read"      then print Dock.read(name)
+      when "interrupt" then Dock.interrupt(name)
+      else                  Dock.close(name)
+      end
     end
 
     # scp-style copy: exactly one side is PEER:PATH.
@@ -370,6 +392,13 @@ module SSHBridge
     private def absolute(path : String) : String
       full = File.expand_path(path)
       path.ends_with?('/') && !full.ends_with?('/') ? "#{full}/" : full
+    end
+
+    private def seconds(text : String?) : Time::Span
+      return DOCK_TIMEOUT.seconds unless text
+      value = text.to_i?
+      raise UsageError.new("invalid timeout '#{text}': expected whole seconds above 0", "dock") unless value && value > 0
+      value.seconds
     end
 
     private def ensure_idle(force : Bool) : Nil

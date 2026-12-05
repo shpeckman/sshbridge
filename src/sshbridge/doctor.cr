@@ -16,7 +16,7 @@ module SSHBridge
 
     record Check, level : Level, label : String, detail : String, hint : String? = nil
 
-    PEER_TIMEOUT = 5
+    PEER_TIMEOUT =  5
     LABEL        = 12
     TINT         = {Level::Ok => :green, Level::Warn => :yellow, Level::Fail => :red}
 
@@ -48,6 +48,7 @@ module SSHBridge
       yield sshd
       yield firewall(config) if config
       yield tailnet
+      yield kitty if ENV["KITTY_WINDOW_ID"]?
       peers.each { |check| yield check }
     end
 
@@ -86,9 +87,9 @@ module SSHBridge
 
     private def firewall(config : Config) : Check
       case Service.firewall_open?(config)
-      when nil   then Check.new(:ok, "firewall", "no firewalld or ufw active")
-      when true  then Check.new(:ok, "firewall", "#{Service.firewall} allows ports #{config.discovery_port}, #{config.pair_port} and #{config.ssh_port}")
-      else            Check.new(:fail, "firewall", "#{Service.firewall} blocks the bridge's ports", "sshbridge enable")
+      when nil  then Check.new(:ok, "firewall", "no firewalld or ufw active")
+      when true then Check.new(:ok, "firewall", "#{Service.firewall} allows ports #{config.discovery_port}, #{config.pair_port} and #{config.ssh_port}")
+      else           Check.new(:fail, "firewall", "#{Service.firewall} blocks the bridge's ports", "sshbridge enable")
       end
     end
 
@@ -98,6 +99,12 @@ module SSHBridge
       else
         Check.new(:warn, "tailscale", "not running; peers are reachable on the LAN only", "tailscale up (optional)")
       end
+    end
+
+    private def kitty : Check
+      return Check.new(:ok, "kitty", "remote control on #{Dock.socket}") if Dock.socket
+      Check.new(:warn, "kitty", "remote control is off; sshbridge dock will not work",
+        "add 'allow_remote_control yes' and 'listen_on unix:${XDG_RUNTIME_DIR}/kitty' to kitty.conf, restart kitty")
     end
 
     # Logs into every paired peer in parallel with a no-op command.

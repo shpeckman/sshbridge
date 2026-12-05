@@ -286,6 +286,11 @@ describe SSHBridge::Job do
     SSHBridge::SSH.command(["bash", "-c", "echo hi"]).should eq("'bash' '-c' 'echo hi'")
   end
 
+  it "joins dock commands with plain words unquoted" do
+    SSHBridge::Dock.command(["echo $HOME | wc"]).should eq("echo $HOME | wc")
+    SSHBridge::Dock.command(["ls", "-la", "*.cr", "it's"]).should eq(%(ls -la '*.cr' 'it'"'"'s'))
+  end
+
   it "recognizes the same work" do
     a = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a"], "in")
     a.same?(SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a"], "in")).should be_true

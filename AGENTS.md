@@ -60,6 +60,16 @@ GitHub non-interactively (exit 2 on arguments); restart sessions afterwards.
 - `sshbridge jobs [--json]`, `sshbridge watch [N]` (exit 0 done, the
   failure's exit code or 1), `sshbridge cancel [N]`. Without N, `watch` and
   `cancel` pick the newest active job; pass N when other jobs may run.
+- `sshbridge dock PEER` — opens (or reuses) a kitty window docked below the
+  caller's window (`$KITTY_WINDOW_ID`), logged into PEER, so the user can
+  watch; prints `dock ID: PEER`. `sshbridge dock run [-T SECONDS] PEER CMD...`
+  types CMD there, waits for the prompt (default 60 s), prints its output and
+  exits with its status; 124 = still running (screen printed). `dock read
+  PEER` prints the screen, `dock interrupt PEER` sends Ctrl-C, `dock close
+  PEER` closes it. A busy dock refuses `run` with exit 1. Needs kitty ≥ 0.50
+  with `allow_remote_control yes` and `listen_on unix:${XDG_RUNTIME_DIR}/kitty`,
+  and a peer shell emitting OSC 133 marks (fish ≥ 4). Avoid full-screen
+  programs in the dock; pagers are set to `cat`.
 - `sshbridge config show|check|path` — effective config, validation (exit 1
   when invalid), file location. `config edit` is interactive.
 - Plain `ssh PEER`, `scp`, `rsync -e ssh` also work after pairing, because

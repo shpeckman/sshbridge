@@ -83,6 +83,7 @@ tailnet address.
 | `sshbridge unpair PEER` | Revokes PEER's key and forgets it (run on both sides) |
 | `sshbridge connect PEER` / `sshbridge PEER` | Interactive shell on PEER. Command names win over peer names |
 | `sshbridge run [-d] PEER CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive. `-d`/`--detach` queues it as a background job (no TTY, no stdin; output in the job log) that keeps running on PEER when the connection drops. Options after CMD belong to CMD; `--` is optional |
+| `sshbridge dock [open\|run\|read\|interrupt\|close] PEER [-T SECONDS] [CMD...]` | Shell on PEER in a kitty window docked below the current one (25% of its height), for watching an agent work; see [Docked shell](#docked-shell). Plain `dock PEER` opens it |
 | `sshbridge cp [-a] [-w] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side, exactly one side is remote, `PEER:` alone is PEER's inbox |
 | `sshbridge send PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of files/directories to DIR on PEER (default: PEER's inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
 | `sshbridge get PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of remote PATHs to local DIR (default: local inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
@@ -168,6 +169,36 @@ source <(sshbridge completion zsh)
 # fish
 sshbridge completion fish > ~/.config/fish/completions/sshbridge.fish
 ```
+
+## Docked shell
+
+`sshbridge dock PEER` opens a kitty window docked to the bottom edge of the
+window it runs in, logged into PEER, and prints `dock ID: PEER`. Rerunning it
+reuses the open dock. The dock keeps focus off itself; click it to type. It
+closes with its window, or when its ssh connection ends.
+
+- `dock run PEER CMD...` types CMD into the dock, waits for the next prompt
+  (`-T`/`--timeout`, default 60 s), prints CMD's output and exits with its
+  status. When CMD is still running it prints the screen and exits 124; a
+  dock that is still busy refuses new commands (exit 1).
+- `dock read PEER` prints the dock's screen; `dock interrupt PEER` sends
+  Ctrl-C; `dock close PEER` closes it.
+- CMD follows `run`'s rules: one argument is a shell command line, several
+  are quoted where needed.
+
+Each kitty window has its own dock per peer. The dock's shell runs with
+`PAGER`, `GIT_PAGER`, `SYSTEMD_PAGER` and `MANPAGER` set to `cat`. Commands go
+into the peer's shell history.
+
+Requires kitty 0.50 or later with remote control on a socket:
+
+```
+allow_remote_control yes
+listen_on unix:${XDG_RUNTIME_DIR}/kitty
+```
+
+and a peer login shell that emits OSC 133 prompt marks (fish 4 or later, or
+kitty shell integration). `sshbridge doctor` checks kitty when run inside it.
 
 ## Troubleshooting
 

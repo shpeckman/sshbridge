@@ -36,6 +36,22 @@ manages their SSH keys and connections. Peer names are lowercase hostnames.
   running on the peer through connection drops; output in
   `~/.local/state/sshbridge/jobs/N.log` on this machine.
 
+## Dock (user watches)
+
+When the user wants to see the work, or asks for a dock or a terminal they can
+watch, use the dock instead of `run`:
+
+- `sshbridge dock PEER` — opens a kitty window docked below this session's
+  window, logged into PEER (reuses an open one).
+- `sshbridge dock run PEER CMD...` — types CMD there; prints its output and
+  exits with its status. `-T SECONDS` (before PEER) sets the wait, default 60;
+  exit 124 means still running: `sshbridge dock read PEER` to look,
+  `sshbridge dock interrupt PEER` for Ctrl-C. A busy dock refuses new commands.
+- `sshbridge dock close PEER` when the user is done with it.
+- Avoid full-screen programs (`vim`, `top`, `less`); pagers are set to `cat`.
+- When it fails with "kitty remote control is off", tell the user the two
+  kitty.conf lines from the error; do not edit kitty.conf yourself.
+
 ## Copy
 
 - `sshbridge cp -w SOURCE... PEER:DIR` and `sshbridge cp -w PEER:PATH... DEST`
