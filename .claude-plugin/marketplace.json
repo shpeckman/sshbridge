@@ -6,6 +6,11 @@
       "name": "sshbridge",
       "source": "./agent",
       "description": "Use the user's paired sshbridge machines: run commands, copy files, check status"
+    },
+    {
+      "name": "peerbox",
+      "source": { "source": "github", "repo": "shpeckman/peerbox" },
+      "description": "Inbox shared by Claude Code sessions on the user's paired sshbridge machines"
     }
   ]
 }

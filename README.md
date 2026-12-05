@@ -145,9 +145,17 @@ Claude Code:
 /plugin install sshbridge@sshbridge
 ```
 
-Use the checkout path instead of `shpeckman/sshbridge` to install from a local
-clone. From a shell, `tools/install-plugin.sh` installs the plugin, or updates
-it to the newest commit on GitHub; restart Claude Code afterwards.
+From a shell, `tools/install-plugin.sh` installs the plugin, or updates it to
+the newest commit on GitHub; restart Claude Code afterwards. To try a local
+clone, run `claude --plugin-dir /path/to/sshbridge/agent` for one session;
+adding a clone as a marketplace pins its path in your settings.
+
+The marketplace also publishes [peerbox](https://github.com/shpeckman/peerbox),
+an inbox shared by Claude Code sessions on your paired machines:
+
+```
+/plugin install peerbox@sshbridge
+```
 
 Kimi Code CLI, from a clone:
 
