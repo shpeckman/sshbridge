@@ -82,10 +82,10 @@ tailnet address.
 | `sshbridge pair [PEER\|IP]` | Waits for a request, or pairs with PEER |
 | `sshbridge unpair PEER` | Revokes PEER's key and forgets it (run on both sides) |
 | `sshbridge connect PEER` / `sshbridge PEER` | Interactive shell on PEER. Command names win over peer names |
-| `sshbridge run [-d] PEER CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive. `-d`/`--detach` queues it as a background job (no TTY, no stdin; output in the job log). Options after CMD belong to CMD; `--` is optional |
-| `sshbridge cp [-w] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side, exactly one side is remote, `PEER:` alone is PEER's inbox |
-| `sshbridge send PEER PATH... [-t DIR] [-w]` | Queues a copy of files/directories to DIR on PEER (default: PEER's inbox); `-w`/`--wait` follows it |
-| `sshbridge get PEER PATH... [-t DIR] [-w]` | Queues a copy of remote PATHs to local DIR (default: local inbox); `-w`/`--wait` follows it |
+| `sshbridge run [-d] PEER CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive. `-d`/`--detach` queues it as a background job (no TTY, no stdin; output in the job log) that keeps running on PEER when the connection drops. Options after CMD belong to CMD; `--` is optional |
+| `sshbridge cp [-a] [-w] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side, exactly one side is remote, `PEER:` alone is PEER's inbox |
+| `sshbridge send PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of files/directories to DIR on PEER (default: PEER's inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
+| `sshbridge get PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of remote PATHs to local DIR (default: local inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
 | `sshbridge jobs [--json]` | Lists running, queued and recent jobs with progress or outcome |
 | `sshbridge watch [ID]` | Follows a job (default: the newest active one, else the newest): progress for transfers, live output for `run -d`; exits with the job's outcome. Ctrl-C stops watching, not the job |
 | `sshbridge cancel [ID]` | Stops a queued or running job (default: the newest active one) |
@@ -103,8 +103,12 @@ arguments, except after `run`'s CMD. A mistyped command or peer name gets a
 is set. `--json` prints the daemon's data unformatted for scripts.
 
 Remote paths are relative to the remote home directory. Transfers use
-`rsync --archive --partial`, so interrupted copies resume when rerun.
-`--to` directories are created when missing.
+`rsync --archive` with zstd compression and skip files that the sending
+side's `.gitignore` files exclude (virtualenvs, caches, build output); pass
+`--all` to copy them too. Unfinished files wait in a `.sshbridge-partial`
+directory next to their destination and resume when the copy is retried or
+rerun. A transfer that moves no data for 2 minutes is treated as a dropped
+connection. `--to` directories are created when missing.
 
 Example:
 
@@ -180,16 +184,29 @@ with a job id. The daemon:
   at a time; the rest wait in the queue;
 - shows active jobs with progress (percent, rate, ETA) in `sshbridge status`;
 - shows a desktop notification on this machine when a job finishes or fails;
-- resumes a transfer whose connection dropped, up to 3 attempts, keeping the
-  partial files; a dropped `run -d` job fails instead, because running a
-  command twice is not safe;
-- keeps the last 50 finished jobs across restarts; jobs that were running when
-  the daemon stopped show as `interrupted`.
+- does not queue the same work twice: submitting a copy or command identical
+  to a queued or running job prints `job N already running: ...` (or
+  `queued`) and `--wait` follows that job;
+- retries a job whose connection dropped; it fails after 3 drops in a row
+  without progress (an attempt that moved data or ran for a minute resets the
+  count). Transfers resume from their partial files;
+- starts `run -d` commands detached on the peer (`setsid`, output in
+  `~/.local/state/sshbridge/runs/` there, removed after 7 days), so they keep
+  running when the connection drops or the daemon restarts; the daemon
+  reattaches and streams the rest of the output. `cancel` stops the command on
+  the peer;
+- queues jobs that were running when the daemon stopped again on its next
+  start;
+- keeps the last 50 finished jobs across restarts.
 
 Local paths are resolved against the directory `send`/`get` was run from.
 Background commands get no terminal or input; run interactive programs in the
-foreground. The remote login shell parses CMD, so use `bash -c '...'` for
-bash syntax when the peer's shell is e.g. fish.
+foreground.
+
+The remote login shell (e.g. fish) runs CMD. A CMD given as one argument is
+passed as a shell command line (`sshbridge run mainframe 'echo $HOME | wc'`);
+several arguments are quoted so each reaches the remote program unchanged
+(`sshbridge run mainframe bash -c 'echo $HOME'`).
 
 ## Configuration
 

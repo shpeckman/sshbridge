@@ -28,10 +28,13 @@ manages their SSH keys and connections. Peer names are lowercase hostnames.
 
 - `sshbridge run PEER CMD...` — exit status is the remote command's (255 =
   ssh failure). Options after CMD belong to CMD; `--` is optional.
-- The remote login shell parses CMD and may be fish with aliased commands
-  (`ls` → `eza`): wrap bash syntax in `bash -c '...'`, prefer `command ls`.
-- `sshbridge run -d PEER CMD...` — background job for long commands; output
-  in `~/.local/state/sshbridge/jobs/N.log` on this machine.
+- The remote login shell runs CMD and may be fish with aliased commands
+  (`ls` → `eza`). One CMD argument is a shell command line; several arguments
+  are quoted, so `sshbridge run PEER bash -c 'a && b'` passes bash syntax
+  intact. Prefer `command ls`.
+- `sshbridge run -d PEER CMD...` — background job for long commands; it keeps
+  running on the peer through connection drops; output in
+  `~/.local/state/sshbridge/jobs/N.log` on this machine.
 
 ## Copy
 
@@ -39,7 +42,9 @@ manages their SSH keys and connections. Peer names are lowercase hostnames.
   — scp syntax over rsync. `PEER:` alone is the peer's inbox (`~/Downloads`).
   Remote paths are relative to the remote home. Always pass `-w` so the exit
   status reports the result.
-- `send`/`get` are the same with `PEER PATH... [-t DIR] [-w]`.
+- `send`/`get` are the same with `PEER PATH... [-t DIR] [-a] [-w]`.
+- Files excluded by the sending side's `.gitignore` are skipped; pass `-a`
+  to copy them. An identical active job is reused, not duplicated.
 
 ## Jobs
 

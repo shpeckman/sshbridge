@@ -43,12 +43,17 @@ repository marketplace (`.claude-plugin/marketplace.json`, plugin
 - `sshbridge cp SOURCE... PEER:DIR`, `sshbridge cp PEER:PATH... DEST` —
   scp syntax for `send`/`get`; `PEER:` alone is the inbox. Arguments with a
   `/` before the first `:` are local.
-- `sshbridge send PEER PATH... [-t DIR] [-w]`, `sshbridge get PEER PATH... [-t DIR] [-w]`
+- `sshbridge send PEER PATH... [-t DIR] [-a] [-w]`, `sshbridge get PEER PATH... [-t DIR] [-a] [-w]`
   — rsync as a daemon job; remote paths relative to the remote home, local
   paths relative to the caller's directory. Without `--wait` they print
   `job N queued: ...` and exit 0 immediately; use `--wait` (or
   `sshbridge watch N`) to block until done and get the outcome as exit status.
-- `sshbridge run -d PEER -- CMD...` — background command; no stdin/TTY.
+- Transfers skip files the sending side's `.gitignore` excludes; `-a`/`--all`
+  (also on `cp`) copies them.
+- Submitting work identical to an active job prints
+  `job N already running: ...` (or `queued`) instead of a second job.
+- `sshbridge run -d PEER -- CMD...` — background command; no stdin/TTY. It
+  runs detached on the peer and survives connection drops and daemon restarts.
   Output: `~/.local/state/sshbridge/jobs/N.log`.
 - `sshbridge jobs [--json]`, `sshbridge watch [N]` (exit 0 done, the
   failure's exit code or 1), `sshbridge cancel [N]`. Without N, `watch` and
@@ -91,11 +96,13 @@ repository marketplace (`.claude-plugin/marketplace.json`, plugin
 - Off the LAN, peers are reached over Tailscale only if both had Tailscale up
   when they paired; otherwise re-pair. `status` shows the address in use.
 
-- The remote login shell parses `run` commands (fish on CachyOS by default);
-  wrap bash syntax in `bash -c '...'`.
+- `run` with one CMD argument passes it as a command line to the remote
+  login shell (fish on CachyOS by default); with several arguments each is
+  quoted and reaches the program unchanged, so `run PEER bash -c 'a; b'` works.
 - A job's error column shows the first stderr line; full output is in its log.
-- Background transfers retry up to 3 times on connection loss; `run -d` jobs
-  never retry.
+- Background jobs retry on connection loss and fail after 3 drops in a row
+  without progress; `run -d` reattaches to the still-running command.
+  Unfinished files sit in `.sshbridge-partial/` in the destination directory.
 
 ## Errors
 

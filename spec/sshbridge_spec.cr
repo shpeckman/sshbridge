@@ -255,6 +255,9 @@ describe SSHBridge::Job do
     send = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a/b", "/a/c/"], "Downloads")
     send.argv.first.should eq("rsync")
     send.argv.should contain("--no-inc-recursive")
+    send.argv.should contain("--compress-choice=zstd")
+    send.argv.should contain("--filter=:- .gitignore")
+    SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a"], "in", all: true).argv.should_not contain("--filter=:- .gitignore")
     send.argv.last(3).should eq(["/a/b", "/a/c/", "pc:Downloads/"])
     send.label.should eq("send b +1 → pc:Downloads")
     get = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Get, "pc", ["x.txt"], "/home/me/in")
@@ -264,8 +267,26 @@ describe SSHBridge::Job do
   it "builds ssh argv for run" do
     job = SSHBridge::Job.remote("pc", ["uptime", "-p"])
     job.argv.first.should eq("ssh")
-    job.argv.last(3).should eq(["pc", "uptime", "-p"])
+    job.argv.last(2).should eq(["pc", "'uptime' '-p'"])
     job.label.should eq("run pc: uptime -p")
+    job.remote = "runs/x-1"
+    job.argv.last.should start_with("'sh' '-c' '")
+    job.argv.last.should end_with("'sshbridge' 'runs/x-1' ''\"'\"'uptime'\"'\"' '\"'\"'-p'\"'\"'' '0'")
+    job.kill_argv.should_not be_nil
+  end
+
+  it "quotes words for POSIX sh and fish" do
+    SSHBridge::SSH.quote("it's").should eq(%('it'"'"'s'))
+    SSHBridge::SSH.quote("a\\b").should eq(%('a'"\\\\"'b'))
+    SSHBridge::SSH.command(["echo $HOME | wc"]).should eq("echo $HOME | wc")
+    SSHBridge::SSH.command(["bash", "-c", "echo hi"]).should eq("'bash' '-c' 'echo hi'")
+  end
+
+  it "recognizes the same work" do
+    a = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a"], "in")
+    a.same?(SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a"], "in")).should be_true
+    a.same?(SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a"], "in", all: true)).should be_false
+    a.same?(SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/b"], "in")).should be_false
   end
 
   it "parses rsync progress lines" do
@@ -279,15 +300,34 @@ describe SSHBridge::Job do
   end
 
   it "retries only transfers that lost the connection" do
+    now = Time.utc
     transfer = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Get, "pc", ["a"], "/tmp")
-    transfer.attempts = 1
-    transfer.retryable?(255).should be_true
-    transfer.retryable?(23).should be_false
-    transfer.attempts = SSHBridge::Job::MAX_ATTEMPTS
-    transfer.retryable?(255).should be_false
+    transfer.begin_attempt(now)
+    transfer.retry?(23, now).should be_false
+    transfer.retry?(255, now).should be_true
+    transfer.retry?(255, now).should be_true
+    transfer.retry?(255, now).should be_false
     remote = SSHBridge::Job.remote("pc", ["true"])
-    remote.attempts = 1
-    remote.retryable?(255).should be_false
+    remote.begin_attempt(now)
+    remote.retry?(255, now).should be_false
+    remote.remote = "runs/x-1"
+    remote.retry?(255, now).should be_true
+    remote.retry?(1, now).should be_false
+  end
+
+  it "resets the failure count after progress" do
+    now = Time.utc
+    job = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a"], "in")
+    job.begin_attempt(now)
+    job.retry?(255, now).should be_true
+    job.retry?(255, now).should be_true
+    job.begin_attempt(now)
+    job.progress("  1.00M  5%  1.00MB/s    0:01:00")
+    job.retry?(255, now).should be_true
+    job.failures.should eq(1)
+    job.begin_attempt(now)
+    job.retry?(255, now + SSHBridge::Job::STEADY).should be_true
+    job.failures.should eq(1)
   end
 
   it "round-trips through JSON" do

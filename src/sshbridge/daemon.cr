@@ -39,7 +39,9 @@ module SSHBridge
       when "status" then status.to_json
       when "reload" then reload
       when "relay"  then relayed(request["message"].as_s)
-      when "submit" then submit(Job.from_json(request["job"].as_s)).to_json
+      when "submit"
+        job, queued = submit(Job.from_json(request["job"].as_s))
+        {job: job, queued: queued}.to_json
       when "jobs"   then @queue.list.to_json
       when "job"    then job(request["id"].as_i).to_json
       when "cancel" then @queue.cancel(request["id"].as_i).to_json
@@ -57,10 +59,11 @@ module SSHBridge
       {ok: true}.to_json
     end
 
-    # Queues a copy of *request* so clients cannot set its state or history.
-    private def submit(request : Job) : Job
+    # Queues a copy of *request* so clients cannot set its state or history;
+    # returns the active job doing the same work instead when there is one.
+    private def submit(request : Job) : {Job, Bool}
       raise Error.new("'#{request.peer}' is not paired") unless @store[request.peer]?
-      @queue.submit(Job.new(request.kind, request.peer, request.paths, request.destination, request.command))
+      @queue.submit(Job.new(request.kind, request.peer, request.paths, request.destination, request.command, request.all))
     end
 
     private def job(id : Int32) : Job

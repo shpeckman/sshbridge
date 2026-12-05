@@ -7,6 +7,7 @@ module SSHBridge
     extend self
 
     TO    = Flag.new('t', "to", "DIR", "Destination directory (default: the inbox)", Arg::LocalPath)
+    ALL   = Flag.new('a', "all", nil, "Include files that .gitignore excludes")
     WAIT  = Flag.new('w', "wait", nil, "Follow the job until it ends")
     FORCE = Flag.new('f', "force", nil, "Proceed even while jobs are active")
     JSON_ = Flag.new(nil, "json", nil, "Print machine-readable JSON")
@@ -33,15 +34,15 @@ module SSHBridge
       Command.new("run", "[-d] PEER CMD...", "Run CMD on PEER; flags after CMD belong to CMD", 2, nil,
         flags: [Flag.new('d', "detach", nil, "Run as a background job (see: sshbridge jobs)")], args: [Arg::Peer, Arg::Text], passthrough: 1,
         examples: ["sshbridge run mainframe df -h", "sshbridge run mainframe -d make -j8"]) { |inv| CLI.run_remote(inv.args.first, inv.args[1..], inv.flag?("detach")) },
-      Command.new("cp", "[-w] SOURCE... DEST", "Copy between here and a peer, scp style; PEER:PATH marks the remote side", 2, nil,
-        flags: [WAIT], args: [Arg::Location],
-        examples: ["sshbridge cp report.pdf mainframe:     # to the peer's inbox", "sshbridge cp mainframe:logs/ .", "sshbridge cp -w a.iso b.iso mainframe:/srv/iso/"]) { |inv| CLI.copy(inv.args, inv.flag?("wait")) },
-      Command.new("send", "PEER PATH... [-t DIR] [-w]", "Queue a copy of local PATHs to DIR on PEER (default: inbox)", 2, nil,
-        flags: [Flag.new('t', "to", "DIR", "Destination directory on PEER (default: the inbox)", Arg::RemotePath), WAIT], args: [Arg::Peer, Arg::LocalPath],
-        examples: ["sshbridge send mainframe photos/ -t Pictures", "sshbridge send -w mainframe big.iso"]) { |inv| CLI.send(inv.args.first, inv.args[1..], inv.value("to"), inv.flag?("wait")) },
-      Command.new("get", "PEER PATH... [-t DIR] [-w]", "Queue a copy of PATHs from PEER to local DIR (default: inbox)", 2, nil,
-        flags: [TO, WAIT], args: [Arg::Peer, Arg::RemotePath],
-        examples: ["sshbridge get mainframe notes.txt", "sshbridge get mainframe logs/ -t /tmp -w"]) { |inv| CLI.get(inv.args.first, inv.args[1..], inv.value("to"), inv.flag?("wait")) },
+      Command.new("cp", "[-a] [-w] SOURCE... DEST", "Copy between here and a peer, scp style; PEER:PATH marks the remote side", 2, nil,
+        flags: [ALL, WAIT], args: [Arg::Location],
+        examples: ["sshbridge cp report.pdf mainframe:     # to the peer's inbox", "sshbridge cp mainframe:logs/ .", "sshbridge cp -w a.iso b.iso mainframe:/srv/iso/"]) { |inv| CLI.copy(inv.args, inv.flag?("wait"), inv.flag?("all")) },
+      Command.new("send", "PEER PATH... [-t DIR] [-a] [-w]", "Queue a copy of local PATHs to DIR on PEER (default: inbox)", 2, nil,
+        flags: [Flag.new('t', "to", "DIR", "Destination directory on PEER (default: the inbox)", Arg::RemotePath), ALL, WAIT], args: [Arg::Peer, Arg::LocalPath],
+        examples: ["sshbridge send mainframe photos/ -t Pictures", "sshbridge send -w mainframe big.iso"]) { |inv| CLI.send(inv.args.first, inv.args[1..], inv.value("to"), inv.flag?("wait"), inv.flag?("all")) },
+      Command.new("get", "PEER PATH... [-t DIR] [-a] [-w]", "Queue a copy of PATHs from PEER to local DIR (default: inbox)", 2, nil,
+        flags: [TO, ALL, WAIT], args: [Arg::Peer, Arg::RemotePath],
+        examples: ["sshbridge get mainframe notes.txt", "sshbridge get mainframe logs/ -t /tmp -w"]) { |inv| CLI.get(inv.args.first, inv.args[1..], inv.value("to"), inv.flag?("wait"), inv.flag?("all")) },
       Command.new("jobs", "[--json]", "List running, queued and recent jobs", flags: [JSON_]) { |inv| CLI.jobs(inv.flag?("json")) },
       Command.new("watch", "[ID]", "Follow a job until it ends (default: the newest active job)", 0, 1,
         args: [Arg::Job]) { |inv| CLI.watch(inv.args.first?) },
@@ -201,29 +202,29 @@ module SSHBridge
       PeerStore.load.fetch(name)
       return queue(Job.remote(name, command), false) if detach
       tty = STDIN.tty? && STDOUT.tty? ? "-t" : "-T"
-      Process.exec("ssh", SSH.args(tty, "--", name).concat(command))
+      Process.exec("ssh", SSH.args(tty, "--", name, SSH.command(command)))
     end
 
     # scp-style copy: exactly one side is PEER:PATH.
-    def copy(args : Array(String), wait : Bool) : Nil
+    def copy(args : Array(String), wait : Bool, all : Bool = false) : Nil
       plan = Copy.parse(args)
       if plan.kind.send?
-        send(plan.peer, plan.paths, plan.destination, wait)
+        send(plan.peer, plan.paths, plan.destination, wait, all)
       else
-        get(plan.peer, plan.paths, plan.destination, wait)
+        get(plan.peer, plan.paths, plan.destination, wait, all)
       end
     end
 
-    def send(name : String, paths : Array(String), to : String?, wait : Bool) : Nil
+    def send(name : String, paths : Array(String), to : String?, wait : Bool, all : Bool = false) : Nil
       PeerStore.load.fetch(name)
       paths.each { |path| raise Error.new("#{path}: no such file or directory") unless File.exists?(path) }
-      queue(Job.transfer(Job::Kind::Send, name, paths.map { |path| absolute(path) }, to || Config.load.inbox), wait)
+      queue(Job.transfer(Job::Kind::Send, name, paths.map { |path| absolute(path) }, to || Config.load.inbox, all), wait)
     end
 
-    def get(name : String, paths : Array(String), to : String?, wait : Bool) : Nil
+    def get(name : String, paths : Array(String), to : String?, wait : Bool, all : Bool = false) : Nil
       PeerStore.load.fetch(name)
       destination = to ? absolute(to) : (Path.home / Config.load.inbox).to_s
-      queue(Job.transfer(Job::Kind::Get, name, paths, destination), wait)
+      queue(Job.transfer(Job::Kind::Get, name, paths, destination, all), wait)
     end
 
     def jobs(json : Bool) : Nil
@@ -330,9 +331,11 @@ module SSHBridge
     end
 
     private def queue(job : Job, wait : Bool) : Nil
-      job = Job.from_json(Control.request("submit", job: job.to_json))
+      reply = JSON.parse(Control.request("submit", job: job.to_json))
+      job = Job.from_json(reply["job"].to_json)
+      queued = reply["queued"].as_bool
       return watch(job.id.to_s) if wait
-      puts "job #{job.id} queued: #{job.label}"
+      puts queued ? "job #{job.id} queued: #{job.label}" : "job #{job.id} already #{job.state.to_s.downcase}: #{job.label}"
       puts "follow: sshbridge watch #{job.id}   stop: sshbridge cancel #{job.id}"
     end
 

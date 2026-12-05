@@ -5,7 +5,7 @@ module SSHBridge
     # Finished jobs kept in the history.
     HISTORY = 50
     TICK    = 2.seconds
-    # Wait before a dropped transfer is retried, multiplied by its attempt.
+    # Wait before a dropped job is retried, multiplied by its failure count.
     RETRY_DELAY = 10.seconds
 
     property max_per_peer : Int32
@@ -27,12 +27,18 @@ module SSHBridge
       @jobs
     end
 
-    def submit(job : Job) : Job
+    # Queues *job* and returns it with `true`, or returns the active job that
+    # already does the same work with `false`.
+    def submit(job : Job) : {Job, Bool}
+      if existing = @jobs.find { |other| other.state.active? && other.same?(job) }
+        return {existing, false}
+      end
       job.id = (@jobs.max_of?(&.id) || 0) + 1
+      job.remote = "#{Job::RUNS}/#{System.hostname}-#{job.id}-#{job.created_at.to_unix}" if job.kind.run?
       @jobs << job
       save
       wake
-      job
+      {job, true}
     end
 
     def cancel(id : Int32) : Job
@@ -41,6 +47,7 @@ module SSHBridge
       job.state = Job::State::Cancelled
       job.finished_at = Time.utc
       @processes[id]?.try { |process| process.terminate rescue nil }
+      job.kill_argv.try { |argv| spawn kill_remote(argv) } if job.attempts > 0
       save
       job
     end
@@ -53,12 +60,12 @@ module SSHBridge
       end
     end
 
-    # Stops running jobs; they are recorded as interrupted.
+    # Stops running jobs and queues them again for the next start. Detached
+    # runs keep running on the peer and are reattached.
     def shutdown : Nil
       @jobs.each do |job|
         next unless job.state.running?
-        job.state = Job::State::Interrupted
-        job.finished_at = Time.utc
+        requeue(job)
         @processes[job.id]?.try { |process| process.terminate rescue nil }
       end
       save
@@ -89,8 +96,7 @@ module SSHBridge
     private def start(job : Job) : Nil
       job.state = Job::State::Running
       job.started_at ||= Time.utc
-      job.attempts += 1
-      job.retry_at = nil
+      job.begin_attempt
       save
       argv = job.argv
       log = File.open(Paths.job_log(job.id), "a")
@@ -107,14 +113,14 @@ module SSHBridge
     end
 
     private def supervise(job : Job, process : Process, log : File) : Nil
-      errors = Channel(String?).new(1)
+      errors = Channel({String?, Int32?}).new(1)
       spawn { errors.send(copy_errors(process.error, log)) }
-      job.transfer? ? track(job, process.output) : IO.copy(process.output, log)
-      error = errors.receive
+      job.transfer? ? track(job, process.output) : relay(job, process.output, log)
+      error, remote_code = errors.receive
       status = process.wait
       @processes.delete(job.id)
       log.close
-      finish(job, status.exit_code?, error)
+      finish(job, remote_code || status.exit_code?, error)
     end
 
     # Reads rsync's carriage-return separated progress updates.
@@ -130,15 +136,32 @@ module SSHBridge
       end
     end
 
+    # Appends a run's output to its log, counting bytes for reattaching.
+    private def relay(job : Job, output : IO, log : IO) : Nil
+      buffer = Bytes.new(8192)
+      while (count = output.read(buffer)) > 0
+        log.write(buffer[0, count])
+        job.received += count
+      end
+    end
+
     # Copies stderr to the log and returns its first non-empty line, which
-    # names the cause for both rsync and ssh.
-    private def copy_errors(error : IO, log : IO) : String?
+    # names the cause for both rsync and ssh, and a detached run's exit
+    # status when the runner reported one.
+    private def copy_errors(error : IO, log : IO) : {String?, Int32?}
       first = nil
+      code = nil
       error.each_line do |line|
+        if line.starts_with?(Job::EXIT_MARKER)
+          value = line.lchop(Job::EXIT_MARKER)
+          code = value.to_i? || 1
+          first ||= "remote command ended without exit status" unless value.to_i?
+          next
+        end
         log.puts line
         first ||= line.strip.presence
       end
-      first
+      {first, code}
     end
 
     private def finish(job : Job, code : Int32?, error : String?) : Nil
@@ -148,10 +171,10 @@ module SSHBridge
         job.state = Job::State::Done
         job.error = nil
         job.percent = 100 if job.transfer?
-      elsif code && job.retryable?(code)
+      elsif code && job.retry?(code)
         job.state = Job::State::Queued
         job.error = error || "connection lost"
-        job.retry_at = Time.utc + RETRY_DELAY * job.attempts
+        job.retry_at = Time.utc + RETRY_DELAY * job.failures
         return save
       else
         job.state = Job::State::Failed
@@ -161,6 +184,24 @@ module SSHBridge
       trim
       save
       @ended.call(job)
+    end
+
+    # Queues a job stopped by a daemon restart. Runs started before detached
+    # runs existed cannot be reattached and stay interrupted.
+    private def requeue(job : Job) : Nil
+      if job.kind.run? && job.remote.nil?
+        job.state = Job::State::Interrupted
+        job.finished_at = Time.utc
+      else
+        job.state = Job::State::Queued
+        job.error = "daemon restarted"
+      end
+    end
+
+    private def kill_remote(argv : Array(String)) : Nil
+      Process.run(argv.first, argv[1..])
+    rescue ex : File::NotFoundError | IO::Error
+      Log.warn { "cannot stop remote command: #{ex.message}" }
     end
 
     private def trim : Nil
@@ -176,11 +217,7 @@ module SSHBridge
       path = Paths.jobs_file
       return unless File.exists?(path)
       @jobs = Array(Job).from_json(File.read(path))
-      @jobs.each do |job|
-        next unless job.state.running?
-        job.state = Job::State::Interrupted
-        job.finished_at = Time.utc
-      end
+      @jobs.each { |job| requeue(job) if job.state.running? }
     rescue ex : JSON::Error
       Log.warn { "#{path}: #{ex.message}; starting with no jobs" }
       @jobs = [] of Job

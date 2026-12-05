@@ -17,6 +17,19 @@ module SSHBridge
       ["-F", Paths.ssh_config.to_s].concat(extra)
     end
 
+    # Joins *words* into one remote command line. A single word is passed
+    # verbatim so it can carry shell syntax; several words are quoted so the
+    # remote login shell sees each one unchanged.
+    def command(words : Array(String)) : String
+      words.size == 1 ? words.first : words.join(' ') { |word| quote(word) }
+    end
+
+    # Quotes *word* for both POSIX sh and fish: fish treats `\` specially
+    # inside single quotes, so backslashes and quotes go in double quotes.
+    def quote(word : String) : String
+      "'#{word.gsub(/['\\]/) { |char| char == "'" ? %('"'"') : %('"\\\\"') }}'"
+    end
+
     # Remote shell command for `rsync -e`.
     def rsh : String
       "ssh -F '#{Paths.ssh_config}'"
