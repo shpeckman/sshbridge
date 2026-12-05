@@ -82,6 +82,8 @@ tailnet address.
 | `sshbridge pair [PEER\|IP]` | Waits for a request, or pairs with PEER |
 | `sshbridge unpair PEER` | Revokes PEER's key and forgets it (run on both sides) |
 | `sshbridge connect PEER` / `sshbridge PEER` | Interactive shell on PEER. Command names win over peer names |
+| `sshbridge login [-l] PEER` | Logs your user on PEER into its desktop past the login screen; see [Remote login and reboot](#remote-login-and-reboot). `-l`/`--lock` locks the screen once the session is up |
+| `sshbridge reboot [-n] PEER` | Reboots PEER and waits until it answers again (up to 5 minutes); `-n`/`--no-wait` returns once the reboot has started |
 | `sshbridge run [-d] PEER CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive. `-d`/`--detach` queues it as a background job (no TTY, no stdin; output in the job log) that keeps running on PEER when the connection drops. Options after CMD belong to CMD; `--` is optional |
 | `sshbridge dock [open\|run\|read\|interrupt\|close] PEER [DIR \| [-T SECONDS] CMD...]` | Shell on PEER in a kitty window docked below the current one (25% of its height), for watching an agent work; see [Docked shell](#docked-shell). Plain `dock PEER [DIR]` opens it, in DIR when given |
 | `sshbridge cp [-a] [-w] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side, exactly one side is remote, `PEER:` alone is PEER's inbox |
@@ -146,7 +148,12 @@ Claude Code:
 ```
 
 From a shell, `tools/install-plugin.sh` installs the plugin, or updates it to
-the newest commit on GitHub; restart Claude Code afterwards. To try a local
+the newest commit on GitHub, and turns on auto-update for the marketplace;
+restart Claude Code afterwards. Claude Code auto-updates third-party
+marketplaces only when asked: after a `/plugin marketplace add`, turn it on
+under `/plugin` → Marketplaces, or set `"autoUpdate": true` on the `sshbridge`
+entry of `extraKnownMarketplaces` in `~/.claude/settings.json`. Plugin updates
+do not touch the `sshbridge` binary; see `sshbridge update`. To try a local
 clone, run `claude --plugin-dir /path/to/sshbridge/agent` for one session;
 adding a clone as a marketplace pins its path in your settings.
 
@@ -164,7 +171,11 @@ Kimi Code CLI, from a clone:
 ```
 
 The agent never pairs, enables or opens interactive shells; those stay with
-you. `sshbridge context` prints the text the hook injects.
+you. `sshbridge context` prints the text the hook injects: one line per paired
+peer, noting a peer whose sshbridge version differs, and a line asking you to
+run `sshbridge update` when a newer release exists. The daemon looks up the
+newest `vX.Y.Z` tag on the checkout's remote at start and once a day; LAN
+beacons carry each daemon's version.
 
 ## Shell completion
 
@@ -211,6 +222,32 @@ listen_on unix:${XDG_RUNTIME_DIR}/kitty
 
 and a peer login shell that emits OSC 133 prompt marks (fish 4 or later, or
 kitty shell integration). `sshbridge doctor` checks kitty when run inside it.
+
+## Remote login and reboot
+
+`sshbridge reboot PEER` runs `sudo systemctl reboot` on PEER, asking for your
+password there, then waits until PEER answers with a new boot and prints
+`mainframe is back (48s)`. It fails after 5 minutes, for example when PEER
+waits at boot for a disk passphrase, which ssh cannot reach.
+
+`sshbridge login PEER` gets PEER past its login screen without anyone at it:
+it turns on autologin for your user on PEER, restarts the display manager,
+waits up to 30 s for your desktop session and turns autologin off again (also
+when interrupted), so later boots still stop at the login screen. It prints
+`mainframe: logged in (KDE)`. Supported display managers: plasmalogin
+(`/etc/plasmalogin.conf`) and sddm (a drop-in in `/etc/sddm.conf.d/`). It
+refuses while another user is logged in on PEER's screen, since restarting the
+display manager would end that session, and reports success when you already
+are. Both need sudo on PEER and a terminal for its password prompt.
+
+```sh
+sshbridge reboot mainframe && sshbridge login --lock mainframe
+```
+
+The session starts unlocked unless you pass `--lock`, and KWallet or GNOME
+Keyring stays locked because no password was typed at login. To keep the
+peer's sshbridge daemon running at the login screen, enable it with
+`sshbridge enable --linger` on the peer.
 
 ## Troubleshooting
 

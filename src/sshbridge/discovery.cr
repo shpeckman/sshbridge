@@ -17,8 +17,10 @@ module SSHBridge
     getter name : String
     getter user : String
     getter port : Int32
+    # Absent in beacons from daemons older than 0.1.12.
+    getter version : String? = nil
 
-    def initialize(@id, @name, @user, @port)
+    def initialize(@id, @name, @user, @port, @version = nil)
     end
 
     def self.parse?(data : String) : Beacon?
@@ -29,7 +31,8 @@ module SSHBridge
     end
 
     def valid? : Bool
-      v == PROTOCOL && id.size <= 32 && Valid.name?(name) && Valid.user?(user) && Valid.port?(port)
+      v == PROTOCOL && id.size <= 32 && Valid.name?(name) && Valid.user?(user) && Valid.port?(port) &&
+        (version.nil? || Update.release?(version.to_s))
     end
   end
 

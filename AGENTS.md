@@ -26,11 +26,20 @@ OpenSSH keys, config and persistent connections between them.
 `agent/` is a Claude Code and Kimi Code CLI plugin: skill `sshbridge`
 (`agent/skills/sshbridge/SKILL.md`) and a SessionStart hook running
 `sshbridge context`, which prints one line per paired peer
-(`- NAME: USER@ADDRESS, ROUTE`) or nothing. Claude Code installs it from the
+(`- NAME: USER@ADDRESS, ROUTE`, plus `, runs sshbridge X (this machine Y)` when
+the peer's LAN beacon reports another version) or nothing, and
+`sshbridge X is installed; Y is available. Tell the user to run: sshbridge update`
+when the daemon's daily check of the checkout's remote tags found a newer
+release (stored in `~/.local/state/sshbridge/latest`). The update needs sudo
+and a TTY, so the user runs it; on a peer: `ssh -t <peer> sshbridge update`. Claude Code installs it from the
 repository marketplace (`.claude-plugin/marketplace.json`, plugin
 `sshbridge@sshbridge`); Kimi Code with `/plugins install <clone>/agent`.
 `tools/install-plugin.sh` installs or updates the Claude Code plugin from
-GitHub non-interactively (exit 2 on arguments); restart sessions afterwards.
+GitHub non-interactively and sets `"autoUpdate": true` on the `sshbridge`
+marketplace in `~/.claude/settings.json` (needs python3; exit 2 on
+arguments); restart sessions afterwards. With auto-update on, Claude Code
+updates both plugins in the background and loads them on the next launch or
+`/reload-plugins`; it never updates the `sshbridge` binary.
 The marketplace also lists `peerbox@sshbridge` (source: GitHub
 `shpeckman/peerbox`), which depends on `sshbridge@sshbridge`. Do not add a
 local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
@@ -85,6 +94,17 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
 - `sshbridge pair [PEER|IP]` needs the daemon running and a human on both machines to compare a
   six-digit code and type `y`. Do not automate it.
 - `sshbridge connect PEER` (or `sshbridge PEER`) opens a shell.
+- `sshbridge reboot [-n] PEER` reboots PEER through sudo (password prompt on
+  PEER) and waits until it is back, printing `PEER is back (Ns)`; exit 1 when
+  it is unreachable before or not back after 5 minutes (e.g. a disk
+  passphrase prompt). `-n` returns once the reboot starts.
+- `sshbridge login [-l] PEER` logs the user into PEER's desktop past the login
+  screen (one-time autologin via plasmalogin or sddm, through sudo), prints
+  `PEER: logged in (DESKTOP)`; exit 1 when another user is on PEER's screen,
+  the display manager is unsupported or no session appears within 30 s.
+  `-l` locks the screen afterwards. Ask the user before running either: they
+  restart PEER or its display manager. Without a terminal sudo runs with `-n`
+  and fails unless PEER allows passwordless sudo.
 - `sshbridge config edit` opens an editor and asks before restarting.
 
 ## Gotchas

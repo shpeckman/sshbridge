@@ -70,6 +70,11 @@ module SSHBridge
       Path[base, "sshbridge"]
     end
 
+    # Newest release tag the daemon found on the checkout's remote.
+    def latest_release : Path
+      state_dir / "latest"
+    end
+
     def jobs_file : Path
       state_dir / "jobs.json"
     end

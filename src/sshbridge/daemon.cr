@@ -3,7 +3,7 @@ require "random/secure"
 module SSHBridge
   # Ties discovery, the per-peer links and the control socket together.
   private class Daemon
-    private record Sighting, address : String, at : Time
+    private record Sighting, address : String, at : Time, version : String?
 
     @seen = {} of String => Sighting
     @links = {} of String => Link
@@ -20,7 +20,7 @@ module SSHBridge
       ::Log.setup(:info, ::Log::IOBackend.new(STDERR))
       Dir.mkdir_p(Paths.runtime_dir, 0o700)
       server = Control::Server.new(Paths.control_socket) { |command, request| handle(command, request) }
-      beacon = Beacon.new(Random::Secure.hex(8), @config.name, Paths.username, @config.ssh_port)
+      beacon = Beacon.new(Random::Secure.hex(8), @config.name, Paths.username, @config.ssh_port, VERSION)
       discovery = Discovery.new(@config, beacon) { |seen, address| sighted(seen, address) }
       reroute
       Registry.reauthorize(@store.values)
@@ -30,6 +30,7 @@ module SSHBridge
       @relay.start
       @queue.start
       spawn watch_routes
+      spawn watch_releases
       {Signal::TERM, Signal::INT}.each(&.trap { shutdown(server, discovery) })
       Log.info { "#{@config.name}: up, #{@store.peers.size} paired peer(s)" }
       server.run
@@ -106,7 +107,7 @@ module SSHBridge
 
     private def sighted(beacon : Beacon, address : String) : Nil
       previous = @seen[beacon.name]?
-      @seen[beacon.name] = Sighting.new(address, Time.utc)
+      @seen[beacon.name] = Sighting.new(address, Time.utc, beacon.version)
       return unless peer = @store[beacon.name]?
 
       changed = reroute
@@ -121,6 +122,14 @@ module SSHBridge
         @links[peer.name]?.try &.wake if previous.nil? || !online?(previous)
       else
         apply_routes(changed)
+      end
+    end
+
+    # Records the newest release once a day for `sshbridge context`.
+    private def watch_releases : Nil
+      loop do
+        Update.record_latest
+        sleep 1.day
       end
     end
 
@@ -180,6 +189,7 @@ module SSHBridge
           error: link.try(&.error),
           forwards: link.try(&.forwards.map(&.to_s)) || [] of String,
           route: route(name, peer, link),
+          version: seen.try(&.version),
         )
       end
       Status.new(@config.name, VERSION, @started_at, Service.sshd_state, peers, @queue.list.select(&.state.active?))

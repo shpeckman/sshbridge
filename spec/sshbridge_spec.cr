@@ -173,6 +173,22 @@ describe SSHBridge::Beacon do
     SSHBridge::Beacon.parse?("garbage").should be_nil
     SSHBridge::Beacon.parse?(%({"v":1,"id":"x","name":"A B","user":"u","port":22})).should be_nil
     SSHBridge::Beacon.parse?(%({"v":2,"id":"x","name":"a","user":"u","port":22})).should be_nil
+    SSHBridge::Beacon.parse?(SSHBridge::Beacon.new("abcd", "laptop", "spaceman", 22, "0.1.12").to_json).try(&.version).should eq("0.1.12")
+    SSHBridge::Beacon.parse?(%({"v":1,"id":"x","name":"a","user":"u","port":22,"version":"$(x)"})).should be_nil
+  end
+end
+
+describe SSHBridge::Update do
+  it "picks the newest release tag from git ls-remote output" do
+    output = "aaa\trefs/tags/v0.1.9\nbbb\trefs/tags/v0.1.11\nccc\trefs/tags/v0.1.10\nddd\trefs/tags/peerbox--v9.0.0\neee\trefs/tags/vnext\n"
+    SSHBridge::Update.newest_tag(output).should eq("0.1.11")
+    SSHBridge::Update.newest_tag("").should be_nil
+  end
+
+  it "compares release versions numerically" do
+    SSHBridge::Update.newer?("0.1.11", "0.1.9").should be_true
+    SSHBridge::Update.newer?("0.1.9", "0.1.9").should be_false
+    SSHBridge::Update.newer?("junk", "0.1.9").should be_false
   end
 end
 
@@ -382,6 +398,20 @@ describe SSHBridge::CLI do
     inv = SSHBridge::CLI.find("run").not_nil!.parse(%w(-d mainframe ls -la)).not_nil!
     inv.args.should eq(%w(mainframe ls -la))
     inv.flag?("detach").should be_true
+  end
+
+  it "parses login and reboot flags" do
+    login = SSHBridge::CLI.find("login").not_nil!.parse(%w(--lock mainframe)).not_nil!
+    login.args.should eq(%w(mainframe))
+    login.flag?("lock").should be_true
+    reboot = SSHBridge::CLI.find("reboot").not_nil!.parse(%w(mainframe -n)).not_nil!
+    reboot.args.should eq(%w(mainframe))
+    reboot.flag?("no-wait").should be_true
+  end
+
+  it "ships a login script that sh parses" do
+    status = Process.run("sh", ["-n", "-c", SSHBridge::Machine::LOGIN_SCRIPT])
+    status.success?.should be_true
   end
 
   it "returns nil for --help" do

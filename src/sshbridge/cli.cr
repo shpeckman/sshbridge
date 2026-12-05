@@ -31,6 +31,12 @@ module SSHBridge
       Command.new("unpair", "PEER", "Forget PEER and revoke its access", 1, 1, args: [Arg::Peer]) { |inv| CLI.unpair(inv.args.first) },
       Command.new("connect", "PEER", "Open an interactive shell on PEER (also: sshbridge PEER)", 1, 1,
         args: [Arg::Peer]) { |inv| CLI.connect(inv.args.first) },
+      Command.new("login", "[-l] PEER", "Log your user into PEER's desktop past its login screen (needs sudo there)", 1, 1,
+        flags: [Flag.new('l', "lock", nil, "Lock the screen once the session is up")], args: [Arg::Peer],
+        examples: ["sshbridge login mainframe", "sshbridge login --lock mainframe"]) { |inv| CLI.login(inv.args.first, inv.flag?("lock")) },
+      Command.new("reboot", "[-n] PEER", "Reboot PEER (needs sudo there) and wait until it is back", 1, 1,
+        flags: [Flag.new('n', "no-wait", nil, "Return once the reboot has started")], args: [Arg::Peer],
+        examples: ["sshbridge reboot mainframe && sshbridge login mainframe"]) { |inv| CLI.reboot(inv.args.first, !inv.flag?("no-wait")) },
       Command.new("run", "[-d] PEER CMD...", "Run CMD on PEER; flags after CMD belong to CMD", 2, nil,
         flags: [Flag.new('d', "detach", nil, "Run as a background job (see: sshbridge jobs)")], args: [Arg::Peer, Arg::Text], passthrough: 1,
         examples: ["sshbridge run mainframe df -h", "sshbridge run mainframe -d make -j8"]) { |inv| CLI.run_remote(inv.args.first, inv.args[1..], inv.flag?("detach")) },
@@ -203,6 +209,16 @@ module SSHBridge
     def connect(name : String) : NoReturn
       PeerStore.load.fetch(name)
       Process.exec("ssh", SSH.args("--", name))
+    end
+
+    def login(name : String, lock : Bool) : NoReturn
+      PeerStore.load.fetch(name)
+      Machine.login(name, lock)
+    end
+
+    def reboot(name : String, wait : Bool) : Nil
+      PeerStore.load.fetch(name)
+      Machine.reboot(name, wait)
     end
 
     def run_remote(name : String, command : Array(String), detach : Bool) : Nil
@@ -411,22 +427,29 @@ module SSHBridge
       raise Error.new("#{active} job(s) still active (see: sshbridge jobs); wait, cancel them or pass --force") if active > 0
     end
 
-    # "lan" / "tailnet" when reachable, else "offline (last seen)".
-    # Prints one line per paired peer for an agent's SessionStart hook; prints
-    # nothing without peers so the hook adds no noise.
+    # Prints one line per paired peer for an agent's SessionStart hook, with
+    # the peer's sshbridge version when it differs, plus a line when a newer
+    # release exists; prints nothing otherwise so the hook adds no noise.
     def context : Nil
       peers = PeerStore.load.values
-      return if peers.empty?
-      live = begin
-        Control.status.peers.to_h { |peer| {peer.name, peer} }
-      rescue Error
-        {} of String => PeerStatus
+      unless peers.empty?
+        live = begin
+          Control.status.peers.to_h { |peer| {peer.name, peer} }
+        rescue Error
+          {} of String => PeerStatus
+        end
+        now = Time.utc
+        puts "sshbridge peers paired with this machine (use the sshbridge skill to run commands or copy files there):"
+        peers.each do |peer|
+          state = live[peer.name]?
+          line = "- #{peer.name}: #{peer.user}@#{peer.address}, #{state ? route(state, now) : "daemon not running"}"
+          version = state.try(&.version)
+          line += ", runs sshbridge #{version} (this machine #{VERSION})" if version && version != VERSION
+          puts line
+        end
       end
-      now = Time.utc
-      puts "sshbridge peers paired with this machine (use the sshbridge skill to run commands or copy files there):"
-      peers.each do |peer|
-        state = live[peer.name]?
-        puts "- #{peer.name}: #{peer.user}@#{peer.address}, #{state ? route(state, now) : "daemon not running"}"
+      if latest = Update.available
+        puts "sshbridge #{VERSION} is installed; #{latest} is available. Tell the user to run: sshbridge update"
       end
     end
 

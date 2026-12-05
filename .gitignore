@@ -6,3 +6,4 @@
 /shard.lock/
 *.dwarf
 /sshbridge
+/.claude/

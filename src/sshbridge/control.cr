@@ -17,8 +17,10 @@ module SSHBridge
     getter error : String?
     getter forwards : Array(String)
     getter route : String?
+    # sshbridge version from the peer's last LAN beacon.
+    getter version : String?
 
-    def initialize(@name, @paired, @address, @last_seen, @online, @state, @since, @latency_ms, @error, @forwards = [] of String, @route = nil)
+    def initialize(@name, @paired, @address, @last_seen, @online, @state, @since, @latency_ms, @error, @forwards = [] of String, @route = nil, @version = nil)
     end
   end
 
