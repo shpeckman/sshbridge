@@ -12,6 +12,9 @@ module SSHBridge
     getter announce_interval : Int32 = 5
     getter ssh_port : Int32 = 22
     getter inbox : String = "Downloads"
+    getter forwards : Array(Forward) = [] of Forward
+    getter clipboard : Bool = true
+    getter notifications : Bool = true
 
     def self.load : Config
       path = Paths.config_file
@@ -30,6 +33,10 @@ module SSHBridge
         raise Error.new("config: invalid port #{port}") unless Valid.port?(port)
       end
       raise Error.new("config: announce_interval must be positive") unless announce_interval > 0
+    end
+
+    def forwards(peer : String) : Array(Forward)
+      forwards.select(&.peer.==(peer))
     end
 
     # A peer counts as online while its beacons arrive within this window.

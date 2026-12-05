@@ -25,7 +25,9 @@ module SSHBridge
     @stopped = false
     @wake = Channel(Nil).new(1)
 
-    def initialize(@name : String)
+    getter forwards : Array(Forward)
+
+    def initialize(@name : String, @forwards : Array(Forward) = [] of Forward)
     end
 
     def start : Nil
@@ -62,8 +64,8 @@ module SSHBridge
       File.delete?(socket)
       @connected_at = nil
       transition(State::Connecting)
-      process = Process.new("ssh", SSH.args("-M", "-N", "-o", "ControlMaster=yes", "-o", "BatchMode=yes",
-        "-o", "ConnectTimeout=10", "--", @name),
+      options = %w(-M -N -o ControlMaster=yes -o BatchMode=yes -o ConnectTimeout=10 -o ExitOnForwardFailure=no)
+      process = Process.new("ssh", SSH.args(options + @forwards.flat_map(&.ssh_args) + ["--", @name]),
         input: Process::Redirect::Close, output: Process::Redirect::Close, error: Process::Redirect::Pipe)
       @process = process
       exited = Channel(Nil).new

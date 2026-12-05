@@ -210,3 +210,42 @@ describe SSHBridge::Tailnet do
     SSHBridge::Tailnet.includes?("192.168.0.42").should be_false
   end
 end
+
+describe SSHBridge::Forward do
+  it "parses forwards from config.yml" do
+    config = SSHBridge::Config.from_yaml(<<-YAML)
+      forwards:
+        - {peer: mainframe, port: 8080}
+        - {peer: mainframe, kind: remote, port: 9000, to: 3000}
+        - {peer: other, kind: socks, port: 1080}
+      clipboard: false
+      YAML
+    config.clipboard.should be_false
+    config.notifications.should be_true
+    forwards = config.forwards("mainframe")
+    forwards.size.should eq(2)
+    forwards[0].ssh_args.should eq(["-L", "127.0.0.1:8080:localhost:8080"])
+    forwards[1].ssh_args.should eq(["-R", "127.0.0.1:9000:localhost:3000"])
+    config.forwards("other")[0].ssh_args.should eq(["-D", "127.0.0.1:1080"])
+    forwards[0].to_s.should eq("local :8080 -> mainframe:8080")
+  end
+
+  it "rejects invalid forwards" do
+    expect_raises(SSHBridge::Error, /invalid port/) do
+      SSHBridge::Config.from_yaml("forwards: [{peer: mainframe, port: 70000}]")
+    end
+    expect_raises(SSHBridge::Error, /takes no 'to'/) do
+      SSHBridge::Config.from_yaml("forwards: [{peer: mainframe, kind: socks, port: 1080, to: 22}]")
+    end
+  end
+end
+
+describe SSHBridge::RelayMessage do
+  it "round-trips through JSON" do
+    message = SSHBridge::RelayMessage.new(:notification, "mainframe", app: "Mail", summary: "Hi", body: "there")
+    copy = SSHBridge::RelayMessage.from_json(message.to_json)
+    copy.kind.notification?.should be_true
+    copy.from.should eq("mainframe")
+    copy.summary.should eq("Hi")
+  end
+end

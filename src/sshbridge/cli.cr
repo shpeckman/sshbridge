@@ -12,8 +12,9 @@ module SSHBridge
       getter summary : String
       getter min : Int32
       getter max : Int32?
+      getter? hidden : Bool
 
-      def initialize(@name, @usage, @summary, @min, @max, &@action : Array(String) ->)
+      def initialize(@name, @usage, @summary, @min, @max, @hidden = false, &@action : Array(String) ->)
       end
 
       def call(args : Array(String)) : Nil
@@ -30,6 +31,7 @@ module SSHBridge
       Command.new("enable", "[--linger]", "Install and start the service, sshd and firewall rules", 0, 1) { |args| CLI.enable(args) },
       Command.new("disable", "", "Stop and remove the service, close discovery/pairing ports", 0, 0) { Service.disable(Config.load) },
       Command.new("restart", "", "Restart the service (after config changes)", 0, 0) { Service.restart },
+      Command.new("update", "", "Pull, rebuild and install the newest sshbridge, then restart it", 0, 0) { Update.run },
       Command.new("daemon", "", "Run the daemon in the foreground (the service does this)", 0, 0) { CLI.daemon },
       Command.new("status", "", "Show the daemon, discovered peers and connection health", 0, 0) { CLI.status },
       Command.new("peers", "", "List paired peers", 0, 0) { CLI.peers },
@@ -41,6 +43,7 @@ module SSHBridge
       Command.new("get", "PEER PATH... [--to DIR]", "Copy PATHs from PEER to local DIR (default: inbox)", 2, nil) { |args| CLI.get(args) },
       Command.new("version", "", "Print the version", 0, 0) { puts VERSION },
       Command.new("help", "", "Show this help", 0, 0) { puts CLI.help },
+      Command.new("relay", "", "Apply a relayed clipboard or notification event from stdin", 0, 0, hidden: true) { CLI.relay },
     ]
 
     RSYNC = %w(--archive --partial --mkpath --human-readable --info=progress2)
@@ -60,10 +63,11 @@ module SSHBridge
     end
 
     def help : String
-      width = COMMANDS.max_of { |command| "#{command.name} #{command.usage}".size }
+      commands = COMMANDS.reject(&.hidden?)
+      width = commands.max_of { |command| "#{command.name} #{command.usage}".size }
       String.build do |io|
         io << "sshbridge " << VERSION << " - LAN SSH bridge on top of OpenSSH\n\nUsage:\n"
-        COMMANDS.each do |command|
+        commands.each do |command|
           io << "  sshbridge " << "#{command.name} #{command.usage}".ljust(width) << "  " << command.summary << '\n'
         end
       end
@@ -90,10 +94,26 @@ module SSHBridge
         ]
       end
       print Format.table(%w(PEER PAIRED ADDRESS LAN LINK LATENCY), rows)
+      forwards = status.peers.flat_map(&.forwards)
+      unless forwards.empty?
+        puts
+        forwards.each { |forward| puts "forward #{forward}" }
+      end
       status.peers.each do |peer|
         next if peer.state == "connected"
         peer.error.try { |error| puts "#{peer.name}: #{error}" }
       end
+    end
+
+    # Hands an event a peer's daemon sent over ssh to the local daemon.
+    def relay : Nil
+      message = STDIN.gets_to_end
+      begin
+        RelayMessage.from_json(message)
+      rescue ex : JSON::Error
+        raise Error.new("relay: invalid event (#{ex.message})")
+      end
+      Control.request("relay", message: message)
     end
 
     def peers : Nil

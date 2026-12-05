@@ -77,6 +77,7 @@ tailnet address.
 | `sshbridge enable [--linger]` | Sets up service, sshd, firewall (see Install) |
 | `sshbridge disable` | Removes the service, closes discovery/pairing ports |
 | `sshbridge restart` | Restarts the service, e.g. after config changes |
+| `sshbridge update` | Pulls the checkout it was built from, rebuilds and installs (sudo) if the version changed, then restarts the service. On a peer: `ssh -t <peer> sshbridge update` |
 | `sshbridge status` | Daemon uptime, service and sshd state, every discovered or paired peer: current address, reachability, link state, latency, last error |
 | `sshbridge peers` | Paired peers with login and pairing date |
 | `sshbridge pair [PEER\|IP]` | Waits for a request, or pairs with PEER |
@@ -115,9 +116,33 @@ pair_port: 24802        # TCP
 announce_interval: 5    # seconds; peers go offline after 3 missed beacons
 ssh_port: 22            # port of this machine's sshd, announced to peers
 inbox: Downloads        # default send/get directory, relative to home
+clipboard: true         # mirror the clipboard to connected peers
+notifications: true     # mirror desktop notifications to connected peers
+forwards:               # port forwards, kept up with the peer's connection
+  - {peer: mainframe, port: 11434}                     # local: this machine's :11434 -> mainframe:11434
+  - {peer: mainframe, port: 8888, to: 8080}            # local: :8888 -> mainframe:8080
+  - {peer: mainframe, kind: remote, port: 3000}        # remote: mainframe's :3000 -> this machine's :3000
+  - {peer: mainframe, kind: socks, port: 1080}         # SOCKS proxy on :1080 through mainframe
 ```
 
 Restart the daemon after changes: `sshbridge restart`.
+
+## Port forwards
+
+Each entry in `forwards` rides on the peer's persistent connection, comes up
+whenever the link is connected (LAN or tailnet) and is listed by
+`sshbridge status`. Listening ports bind to 127.0.0.1 only. `kind` is
+`local` (default), `remote` or `socks`; `to` defaults to `port`. A port
+that is already taken is skipped with a warning in the daemon log; the other
+forwards still come up.
+
+## Clipboard and notification relay
+
+While a peer's link is connected, every text copied on one machine lands on
+the other's clipboard, and desktop notifications show up on the other machine
+labelled with the sending machine's name. Both need a KDE Plasma session
+(Klipper and the session D-Bus). Clipboard text over 512 KiB is not relayed.
+Turn either off with `clipboard: false` or `notifications: false`.
 
 ## Files
 

@@ -12,38 +12,65 @@ module SSHBridge
     def initialize
       @config = Config.load
       @store = PeerStore.load
+      @relay = Relay.new(@config.name, @config.clipboard, @config.notifications) { |message| broadcast(message) }
     end
 
     def run : Nil
       ::Log.setup(:info, ::Log::IOBackend.new(STDERR))
       Dir.mkdir_p(Paths.runtime_dir, 0o700)
-      server = Control::Server.new(Paths.control_socket) { |command| handle(command) }
+      server = Control::Server.new(Paths.control_socket) { |command, request| handle(command, request) }
       beacon = Beacon.new(Random::Secure.hex(8), @config.name, Paths.username, @config.ssh_port)
       discovery = Discovery.new(@config, beacon) { |seen, address| sighted(seen, address) }
       reroute
       SSH.write_config(@store.values)
       sync_links
       discovery.start
+      @relay.start
       spawn watch_routes
       {Signal::TERM, Signal::INT}.each(&.trap { shutdown(server, discovery) })
       Log.info { "#{@config.name}: up, #{@store.peers.size} paired peer(s)" }
       server.run
     end
 
-    private def handle(command : String) : String
+    private def handle(command : String, request : JSON::Any) : String
       case command
       when "status" then status.to_json
       when "reload" then reload
+      when "relay"  then relayed(request["message"].as_s)
       else               raise Error.new("unknown command '#{command}'")
       end
     end
 
     private def reload : String
+      @config = Config.load
       @store = PeerStore.load
       reroute
       SSH.write_config(@store.values)
       sync_links
       {ok: true}.to_json
+    end
+
+    private def relayed(json : String) : String
+      @relay.apply(RelayMessage.from_json(json))
+      {ok: true}.to_json
+    end
+
+    # Sends *message* to every peer with a connected link, over its master.
+    private def broadcast(message : RelayMessage) : Nil
+      json = message.to_json
+      @links.each_value do |link|
+        next unless link.state.connected?
+        spawn relay_to(link.name, json)
+      end
+    end
+
+    private def relay_to(name : String, json : String) : Nil
+      args = SSH.args("-o", "BatchMode=yes", "--", name, "sshbridge", "relay")
+      error = IO::Memory.new
+      status = Process.run("ssh", args, input: IO::Memory.new(json), output: Process::Redirect::Close, error: error)
+      Log.warn { "relay to #{name} failed: #{error.to_s.strip}" } unless status.success?
+    rescue ex : IO::Error | File::NotFoundError
+      Log.warn { "relay to #{name} failed: #{ex.message}" }
     end
 
     private def sighted(beacon : Beacon, address : String) : Nil
@@ -97,7 +124,7 @@ module SSHBridge
     private def sync_links : Nil
       (@links.keys - @store.peers.keys).each { |name| @links.delete(name).try &.stop }
       @store.peers.each_key do |name|
-        @links[name] = Link.new(name).tap(&.start) unless @links.has_key?(name)
+        @links[name] = Link.new(name, @config.forwards(name)).tap(&.start) unless @links.has_key?(name)
       end
     end
 
@@ -119,6 +146,7 @@ module SSHBridge
           since: link.try(&.since),
           latency_ms: link.try(&.latency).try(&.total_milliseconds),
           error: link.try(&.error),
+          forwards: link.try(&.forwards.map(&.to_s)) || [] of String,
         )
       end
       Status.new(@config.name, VERSION, @started_at, Service.sshd_state, peers)

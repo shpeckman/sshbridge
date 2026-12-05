@@ -15,8 +15,9 @@ module SSHBridge
     getter since : Time?
     getter latency_ms : Float64?
     getter error : String?
+    getter forwards : Array(String)
 
-    def initialize(@name, @paired, @address, @last_seen, @online, @state, @since, @latency_ms, @error)
+    def initialize(@name, @paired, @address, @last_seen, @online, @state, @since, @latency_ms, @error, @forwards = [] of String)
     end
   end
 
@@ -38,11 +39,11 @@ module SSHBridge
   private module Control
     extend self
 
-    LIMIT = 4096
+    LIMIT = 1024 * 1024
 
-    def request(command : String) : String
+    def request(command : String, **fields) : String
       reply = UNIXSocket.open(Paths.control_socket.to_s) do |socket|
-        socket.puts({cmd: command}.to_json)
+        socket.puts({cmd: command}.merge(fields).to_json)
         socket.gets
       end
       reply || raise Error.new("daemon closed the connection")
@@ -61,7 +62,7 @@ module SSHBridge
     class Server
       @server : UNIXServer
 
-      def initialize(@path : Path, &@handler : String -> String)
+      def initialize(@path : Path, &@handler : String, JSON::Any -> String)
         claim
         @server = UNIXServer.new(@path.to_s)
         File.chmod(@path, 0o600)
@@ -90,7 +91,8 @@ module SSHBridge
       private def serve(client : UNIXSocket) : Nil
         line = client.gets('\n', LIMIT, chomp: true)
         return unless line
-        client.puts @handler.call(JSON.parse(line)["cmd"].as_s)
+        request = JSON.parse(line)
+        client.puts @handler.call(request["cmd"].as_s, request)
       rescue ex
         client.puts({error: ex.message}.to_json) rescue nil
       ensure

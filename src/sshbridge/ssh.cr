@@ -9,6 +9,11 @@ module SSHBridge
 
     # Arguments that make `ssh` use the bridge's generated config.
     def args(*extra : String) : Array(String)
+      args(extra.to_a)
+    end
+
+    # :ditto:
+    def args(extra : Array(String)) : Array(String)
       ["-F", Paths.ssh_config.to_s].concat(extra)
     end
 
