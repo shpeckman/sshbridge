@@ -21,6 +21,15 @@ OpenSSH keys, config and persistent connections between them.
 - Requires `ssh`, `ssh-keygen`, `rsync` on both machines and `sshd` running on
   any machine that should be reachable.
 
+## Agent plugin
+
+`agent/` is a Claude Code and Kimi Code CLI plugin: skill `sshbridge`
+(`agent/skills/sshbridge/SKILL.md`) and a SessionStart hook running
+`sshbridge context`, which prints one line per paired peer
+(`- NAME: USER@ADDRESS, ROUTE`) or nothing. Claude Code installs it from the
+repository marketplace (`.claude-plugin/marketplace.json`, plugin
+`sshbridge@sshbridge`); Kimi Code with `/plugins install <clone>/agent`.
+
 ## Commands an agent can use non-interactively
 
 - `sshbridge status --json` — daemon state and peers (`.peers[].route` is
@@ -74,8 +83,9 @@ OpenSSH keys, config and persistent connections between them.
   see README) and apply after `sshbridge restart`. Forwards bind 127.0.0.1.
 - Clipboard/notification relay mirrors everything while a link is connected;
   never place secrets on the clipboard expecting them to stay local.
-- `sshbridge relay` and `sshbridge __complete` are internal (peers and shell
-  completion call them); do not invoke them.
+- `sshbridge relay`, `sshbridge context` and `sshbridge __complete` are
+  internal (peers, the agent plugin's SessionStart hook and shell completion
+  call them); do not invoke them.
 - A peer named like a command (`status`, `logs`, ...) cannot use the
   `sshbridge PEER` shortcut; use `sshbridge connect PEER`.
 - Off the LAN, peers are reached over Tailscale only if both had Tailscale up

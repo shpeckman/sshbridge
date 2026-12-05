@@ -61,6 +61,7 @@ module SSHBridge
       Command.new("help", "[COMMAND]", "Show help for all commands or one", 0, 1,
         args: [Arg::Subcommand]) { |inv| puts CLI.help(inv.args.first?) },
       Command.new("relay", "", "Apply a relayed clipboard or notification event from stdin", hidden: true) { CLI.relay },
+      Command.new("context", "", "Print the paired peers as context for a coding agent's session", hidden: true) { CLI.context },
       Command.new("__complete", "LINE", "Print completions for a command line", 1, 1, passthrough: 0, hidden: true) { |inv| puts Completion.candidates(inv.args.first).join('\n') },
     ]
 
@@ -379,6 +380,24 @@ module SSHBridge
     end
 
     # "lan" / "tailnet" when reachable, else "offline (last seen)".
+    # Prints one line per paired peer for an agent's SessionStart hook; prints
+    # nothing without peers so the hook adds no noise.
+    def context : Nil
+      peers = PeerStore.load.values
+      return if peers.empty?
+      live = begin
+        Control.status.peers.to_h { |peer| {peer.name, peer} }
+      rescue Error
+        {} of String => PeerStatus
+      end
+      now = Time.utc
+      puts "sshbridge peers paired with this machine (use the sshbridge skill to run commands or copy files there):"
+      peers.each do |peer|
+        state = live[peer.name]?
+        puts "- #{peer.name}: #{peer.user}@#{peer.address}, #{state ? route(state, now) : "daemon not running"}"
+      end
+    end
+
     private def route(peer : PeerStatus, now : Time) : String
       peer.route || (peer.online ? "online" : "offline (#{Format.ago(peer.last_seen, now)})")
     end

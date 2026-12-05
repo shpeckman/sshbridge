@@ -1,0 +1,11 @@
+{
+  "name": "sshbridge",
+  "owner": { "name": "shpeckman" },
+  "plugins": [
+    {
+      "name": "sshbridge",
+      "source": "./agent",
+      "description": "Use the user's paired sshbridge machines: run commands, copy files, check status"
+    }
+  ]
+}

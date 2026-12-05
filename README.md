@@ -123,6 +123,33 @@ Exit codes: `0` success, `1` sshbridge error, `2` usage error; foreground
 job's (`0` done, the command's or rsync's code when failed, `1` cancelled or
 interrupted).
 
+## Coding agents
+
+The `agent/` directory is a plugin for Claude Code and Kimi Code CLI. It adds
+an `sshbridge` skill, so the agent runs commands and copies files on your
+paired machines when you mention them. It also adds a SessionStart hook that
+lists the paired peers and their route at the start of every session. The hook
+prints nothing when sshbridge is not installed or no peer is paired.
+
+Claude Code:
+
+```
+/plugin marketplace add shpeckman/sshbridge
+/plugin install sshbridge@sshbridge
+```
+
+Use the checkout path instead of `shpeckman/sshbridge` to install from a local
+clone.
+
+Kimi Code CLI, from a clone:
+
+```
+/plugins install /path/to/sshbridge/agent
+```
+
+The agent never pairs, enables or opens interactive shells; those stay with
+you. `sshbridge context` prints the text the hook injects.
+
 ## Shell completion
 
 Completes commands, options, peer names, job ids, local paths and remote

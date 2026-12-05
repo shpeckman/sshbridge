@@ -1,0 +1,17 @@
+{
+  "name": "sshbridge",
+  "description": "Use the user's paired sshbridge machines: run commands, copy files, check status",
+  "license": "MIT",
+  "skills": "./skills/",
+  "hooks": [
+    {
+      "event": "SessionStart",
+      "command": "command -v sshbridge >/dev/null 2>&1 && sshbridge context 2>/dev/null; exit 0",
+      "timeout": 5
+    }
+  ],
+  "interface": {
+    "displayName": "sshbridge",
+    "shortDescription": "Run commands and copy files on the user's paired machines"
+  }
+}

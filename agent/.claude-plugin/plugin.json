@@ -1,0 +1,6 @@
+{
+  "name": "sshbridge",
+  "description": "Use the user's paired sshbridge machines: run commands, copy files, check status",
+  "author": { "name": "shpeckman" },
+  "license": "MIT"
+}
