@@ -30,8 +30,9 @@ module SSHBridge
     getter started_at : Time
     getter sshd : String
     getter peers : Array(PeerStatus)
+    getter jobs : Array(Job)
 
-    def initialize(@name, @version, @started_at, @sshd, @peers)
+    def initialize(@name, @version, @started_at, @sshd, @peers, @jobs)
     end
   end
 
@@ -47,7 +48,7 @@ module SSHBridge
         socket.gets
       end
       reply || raise Error.new("daemon closed the connection")
-      if error = JSON.parse(reply).as_h?.try(&.["error"]?)
+      if error = JSON.parse(reply).as_h?.try(&.["daemon_error"]?)
         raise Error.new("daemon: #{error}")
       end
       reply
@@ -94,7 +95,7 @@ module SSHBridge
         request = JSON.parse(line)
         client.puts @handler.call(request["cmd"].as_s, request)
       rescue ex
-        client.puts({error: ex.message}.to_json) rescue nil
+        client.puts({daemon_error: ex.message}.to_json) rescue nil
       ensure
         client.close
       end

@@ -15,6 +15,7 @@ module SSHBridge
     getter forwards : Array(Forward) = [] of Forward
     getter clipboard : Bool = true
     getter notifications : Bool = true
+    getter max_jobs : Int32 = 2
 
     def self.load : Config
       path = Paths.config_file
@@ -33,6 +34,7 @@ module SSHBridge
         raise Error.new("config: invalid port #{port}") unless Valid.port?(port)
       end
       raise Error.new("config: announce_interval must be positive") unless announce_interval > 0
+      raise Error.new("config: max_jobs must be positive") unless max_jobs > 0
     end
 
     def forwards(peer : String) : Array(Forward)

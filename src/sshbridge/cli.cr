@@ -30,23 +30,26 @@ module SSHBridge
     COMMANDS = [
       Command.new("enable", "[--linger]", "Install and start the service, sshd and firewall rules", 0, 1) { |args| CLI.enable(args) },
       Command.new("disable", "", "Stop and remove the service, close discovery/pairing ports", 0, 0) { Service.disable(Config.load) },
-      Command.new("restart", "", "Restart the service (after config changes)", 0, 0) { Service.restart },
-      Command.new("update", "", "Pull, rebuild and install the newest sshbridge, then restart it", 0, 0) { Update.run },
+      Command.new("restart", "[--force]", "Restart the service (after config changes)", 0, 1) { |args| CLI.restart(args) },
+      Command.new("update", "[--force]", "Pull, rebuild and install the newest sshbridge, then restart it", 0, 1) { |args| CLI.update(args) },
       Command.new("daemon", "", "Run the daemon in the foreground (the service does this)", 0, 0) { CLI.daemon },
       Command.new("status", "", "Show the daemon, discovered peers and connection health", 0, 0) { CLI.status },
       Command.new("peers", "", "List paired peers", 0, 0) { CLI.peers },
       Command.new("pair", "[PEER|IP]", "Wait for a pairing request, or pair with PEER", 0, 1) { |args| CLI.pair(args.first?) },
       Command.new("unpair", "PEER", "Forget PEER and revoke its access", 1, 1) { |args| CLI.unpair(args.first) },
       Command.new("connect", "PEER", "Open an interactive shell on PEER", 1, 1) { |args| CLI.connect(args.first) },
-      Command.new("run", "PEER [--] CMD...", "Run CMD on PEER and exit with its status", 2, nil) { |args| CLI.run_remote(args.first, args[1..]) },
-      Command.new("send", "PEER PATH... [--to DIR]", "Copy local PATHs to DIR on PEER (default: inbox)", 2, nil) { |args| CLI.send(args) },
-      Command.new("get", "PEER PATH... [--to DIR]", "Copy PATHs from PEER to local DIR (default: inbox)", 2, nil) { |args| CLI.get(args) },
+      Command.new("run", "[-d] PEER [--] CMD...", "Run CMD on PEER; -d runs it as a background job", 2, nil) { |args| CLI.run_remote(args) },
+      Command.new("send", "PEER PATH... [--to DIR] [--wait]", "Queue a copy of local PATHs to DIR on PEER (default: inbox)", 2, nil) { |args| CLI.send(args) },
+      Command.new("get", "PEER PATH... [--to DIR] [--wait]", "Queue a copy of PATHs from PEER to local DIR (default: inbox)", 2, nil) { |args| CLI.get(args) },
+      Command.new("jobs", "", "List running, queued and recent jobs", 0, 0) { CLI.jobs },
+      Command.new("watch", "ID", "Follow a job's progress or output until it ends", 1, 1) { |args| CLI.watch(args.first) },
+      Command.new("cancel", "ID", "Stop a queued or running job", 1, 1) { |args| CLI.cancel(args.first) },
       Command.new("version", "", "Print the version", 0, 0) { puts VERSION },
       Command.new("help", "", "Show this help", 0, 0) { puts CLI.help },
       Command.new("relay", "", "Apply a relayed clipboard or notification event from stdin", 0, 0, hidden: true) { CLI.relay },
     ]
 
-    RSYNC = %w(--archive --partial --mkpath --human-readable --info=progress2)
+    WATCH_EVERY = 1.second
 
     def run(argv : Array(String)) : Nil
       name = argv.first? || "help"
@@ -99,6 +102,10 @@ module SSHBridge
         puts
         forwards.each { |forward| puts "forward #{forward}" }
       end
+      unless status.jobs.empty?
+        puts
+        status.jobs.each { |job| puts "job #{job.id}  #{job.label}  #{job.detail(now)}" }
+      end
       status.peers.each do |peer|
         next if peer.state == "connected"
         peer.error.try { |error| puts "#{peer.name}: #{error}" }
@@ -123,6 +130,16 @@ module SSHBridge
         [peer.name, "#{peer.user}@#{peer.address}:#{peer.port}", peer.tailnet || "-", peer.paired_at.to_local.to_s("%Y-%m-%d %H:%M")]
       end
       print Format.table(%w(PEER LOGIN TAILNET PAIRED), rows)
+    end
+
+    def restart(args : Array(String)) : Nil
+      ensure_idle(force?(args, "restart"))
+      Service.restart
+    end
+
+    def update(args : Array(String)) : Nil
+      ensure_idle(force?(args, "update"))
+      Update.run
     end
 
     def enable(args : Array(String)) : Nil
@@ -157,45 +174,133 @@ module SSHBridge
       Process.exec("ssh", SSH.args("--", name))
     end
 
-    def run_remote(name : String, command : Array(String)) : NoReturn
-      command = command[1..] if command.first? == "--"
-      raise Error.new("usage: sshbridge run PEER [--] CMD...") if command.empty?
+    def run_remote(args : Array(String)) : Nil
+      args = args.dup
+      detach = args.first? == "-d"
+      args.shift if detach
+      name = args.shift? || raise Error.new("usage: sshbridge run [-d] PEER [--] CMD...")
+      args.shift if args.first? == "--"
+      raise Error.new("usage: sshbridge run [-d] PEER [--] CMD...") if args.empty?
       PeerStore.load.fetch(name)
+      return queue(Job.remote(name, args), false) if detach
       tty = STDIN.tty? && STDOUT.tty? ? "-t" : "-T"
-      Process.exec("ssh", SSH.args(tty, "--", name).concat(command))
+      Process.exec("ssh", SSH.args(tty, "--", name).concat(args))
     end
 
-    def send(args : Array(String)) : NoReturn
-      name, paths, to = transfer_args(args)
+    def send(args : Array(String)) : Nil
+      name, paths, to, wait = transfer_args(args)
       PeerStore.load.fetch(name)
       paths.each { |path| raise Error.new("#{path}: no such file or directory") unless File.exists?(path) }
-      rsync(paths, "#{name}:#{to || Config.load.inbox}/")
+      queue(Job.transfer(Job::Kind::Send, name, paths.map { |path| absolute(path) }, to || Config.load.inbox), wait)
     end
 
-    def get(args : Array(String)) : NoReturn
-      name, paths, to = transfer_args(args)
+    def get(args : Array(String)) : Nil
+      name, paths, to, wait = transfer_args(args)
       PeerStore.load.fetch(name)
-      destination = to || (Path.home / Config.load.inbox).to_s
-      rsync(paths.map { |path| "#{name}:#{path}" }, "#{destination}/")
+      destination = to ? absolute(to) : (Path.home / Config.load.inbox).to_s
+      queue(Job.transfer(Job::Kind::Get, name, paths, destination), wait)
     end
 
-    # Splits "PEER PATH... [--to DIR]".
-    private def transfer_args(args : Array(String)) : {String, Array(String), String?}
+    def jobs : Nil
+      jobs = Array(Job).from_json(Control.request("jobs"))
+      return puts "no jobs" if jobs.empty?
+      now = Time.utc
+      rows = jobs.map { |job| [job.id.to_s, job.state.to_s.downcase, job.label, job.detail(now)] }
+      print Format.table(%w(ID STATE JOB PROGRESS), rows)
+    end
+
+    # Follows a job until it ends and exits with its outcome. Ctrl-C stops
+    # following; the job keeps running in the daemon.
+    def watch(id : String) : NoReturn
+      id = job_id(id)
+      job = fetch_job(id)
+      puts job.label
+      offset = 0_i64
+      loop do
+        if job.kind.run?
+          offset = tail(Paths.job_log(id), offset)
+        elsif job.state.active?
+          print "\r\e[K#{job.state.to_s.downcase}  #{job.detail}"
+          STDOUT.flush
+        end
+        break unless job.state.active?
+        sleep WATCH_EVERY
+        job = fetch_job(id)
+      end
+      tail(Paths.job_log(id), offset) if job.kind.run?
+      print "\r\e[K" unless job.kind.run?
+      puts [job.state.to_s.downcase, job.detail].reject(&.empty?).join("  ")
+      exit job.state.done? ? 0 : (job.exit_code.try { |code| code > 0 ? code : nil } || 1)
+    end
+
+    def cancel(id : String) : Nil
+      job = Job.from_json(Control.request("cancel", id: job_id(id)))
+      puts "cancelled job #{job.id}: #{job.label}"
+    end
+
+    # Hands *job* to the daemon, then follows it when *wait* is set.
+    private def queue(job : Job, wait : Bool) : Nil
+      job = Job.from_json(Control.request("submit", job: job.to_json))
+      return watch(job.id.to_s) if wait
+      puts "job #{job.id} queued: #{job.label}"
+      puts "follow: sshbridge watch #{job.id}"
+    end
+
+    private def fetch_job(id : Int32) : Job
+      Job.from_json(Control.request("job", id: id))
+    end
+
+    # Prints what was appended to *path* since *offset*; returns the new offset.
+    private def tail(path : Path, offset : Int64) : Int64
+      return offset unless File.exists?(path)
+      File.open(path) do |file|
+        file.seek(offset)
+        IO.copy(file, STDOUT)
+        STDOUT.flush
+        file.pos.to_i64
+      end
+    end
+
+    private def job_id(text : String) : Int32
+      text.to_i? || raise Error.new("'#{text}' is not a job id")
+    end
+
+    # Expands *path* against the current directory, keeping a trailing slash
+    # because rsync copies a directory's contents instead of the directory then.
+    private def absolute(path : String) : String
+      expanded = File.expand_path(path)
+      path.ends_with?('/') && !expanded.ends_with?('/') ? "#{expanded}/" : expanded
+    end
+
+    private def force?(args : Array(String), command : String) : Bool
+      abort_usage("usage: sshbridge #{command} [--force]") unless args.empty? || args == ["--force"]
+      !args.empty?
+    end
+
+    # Refuses to stop the daemon while it runs jobs, unless *force* is set.
+    private def ensure_idle(force : Bool) : Nil
+      return if force
+      active = begin
+        Control.status.jobs.size
+      rescue Error
+        0
+      end
+      return if active.zero?
+      raise Error.new("#{active} job(s) still active (see: sshbridge jobs); wait, cancel them or pass --force")
+    end
+
+    # Splits "PEER PATH... [--to DIR] [--wait]".
+    private def transfer_args(args : Array(String)) : {String, Array(String), String?, Bool}
       args = args.dup
+      wait = !args.delete("--wait").nil?
       to = nil
       if index = args.index("--to")
         to = args[index + 1]? || raise Error.new("--to needs a directory")
         args.delete_at(index, 2)
       end
-      name = args.shift
+      name = args.shift? || raise Error.new("no peer given")
       raise Error.new("no paths given") if args.empty?
-      {name, args, to}
-    end
-
-    private def rsync(sources : Array(String), destination : String) : NoReturn
-      Process.exec("rsync", RSYNC + ["-e", SSH.rsh, "--"] + sources + [destination])
-    rescue ex : File::NotFoundError
-      raise Error.new("rsync not found: install it on both machines")
+      {name, args, to, wait}
     end
 
     private def link(peer : PeerStatus, now : Time) : String

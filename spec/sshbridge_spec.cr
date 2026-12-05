@@ -249,3 +249,53 @@ describe SSHBridge::RelayMessage do
     copy.summary.should eq("Hi")
   end
 end
+
+describe SSHBridge::Job do
+  it "builds rsync argv for send and get" do
+    send = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a/b", "/a/c/"], "Downloads")
+    send.argv.first.should eq("rsync")
+    send.argv.should contain("--no-inc-recursive")
+    send.argv.last(3).should eq(["/a/b", "/a/c/", "pc:Downloads/"])
+    send.label.should eq("send b +1 → pc:Downloads")
+    get = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Get, "pc", ["x.txt"], "/home/me/in")
+    get.argv.last(2).should eq(["pc:x.txt", "/home/me/in/"])
+  end
+
+  it "builds ssh argv for run" do
+    job = SSHBridge::Job.remote("pc", ["uptime", "-p"])
+    job.argv.first.should eq("ssh")
+    job.argv.last(3).should eq(["pc", "uptime", "-p"])
+    job.label.should eq("run pc: uptime -p")
+  end
+
+  it "parses rsync progress lines" do
+    job = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a"], "in")
+    job.progress("        1.23G  45%   12.34MB/s    0:00:12 (xfr#3, to-chk=2/10)").should be_true
+    job.percent.should eq(45)
+    job.rate.should eq("12.34MB/s")
+    job.eta.should eq("0:00:12")
+    job.transferred.should eq("1.23G")
+    job.progress("sending incremental file list").should be_false
+  end
+
+  it "retries only transfers that lost the connection" do
+    transfer = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Get, "pc", ["a"], "/tmp")
+    transfer.attempts = 1
+    transfer.retryable?(255).should be_true
+    transfer.retryable?(23).should be_false
+    transfer.attempts = SSHBridge::Job::MAX_ATTEMPTS
+    transfer.retryable?(255).should be_false
+    remote = SSHBridge::Job.remote("pc", ["true"])
+    remote.attempts = 1
+    remote.retryable?(255).should be_false
+  end
+
+  it "round-trips through JSON" do
+    job = SSHBridge::Job.remote("pc", ["ls"])
+    job.id = 7
+    copy = SSHBridge::Job.from_json(job.to_json)
+    copy.id.should eq(7)
+    copy.state.queued?.should be_true
+    copy.command.should eq(["ls"])
+  end
+end

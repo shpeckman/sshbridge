@@ -105,6 +105,12 @@ module SSHBridge
         app: data[0].as_s, summary: data[3].as_s, body: data[4].as_s))
     end
 
+    # Shows a desktop notification on this machine only; the hint keeps it
+    # from being relayed.
+    def notify(summary : String, body : String) : Nil
+      busctl("call", *NOTIFY, "susssasa{sv}i", "sshbridge", "0", "", summary, body, "0", "1", HINT, "b", "true", "-1")
+    end
+
     private def clipboard_text : String?
       output = busctl("call", *KLIPPER, "getClipboardContents", json: true)
       output.try { |json| JSON.parse(json)["data"][0].as_s }

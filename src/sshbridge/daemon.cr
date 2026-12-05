@@ -13,6 +13,7 @@ module SSHBridge
       @config = Config.load
       @store = PeerStore.load
       @relay = Relay.new(@config.name, @config.clipboard, @config.notifications) { |message| broadcast(message) }
+      @queue = JobQueue.new(@config.max_jobs, ->connected?(String)) { |job| ended(job) }
     end
 
     def run : Nil
@@ -26,6 +27,7 @@ module SSHBridge
       sync_links
       discovery.start
       @relay.start
+      @queue.start
       spawn watch_routes
       {Signal::TERM, Signal::INT}.each(&.trap { shutdown(server, discovery) })
       Log.info { "#{@config.name}: up, #{@store.peers.size} paired peer(s)" }
@@ -37,6 +39,10 @@ module SSHBridge
       when "status" then status.to_json
       when "reload" then reload
       when "relay"  then relayed(request["message"].as_s)
+      when "submit" then submit(Job.from_json(request["job"].as_s)).to_json
+      when "jobs"   then @queue.list.to_json
+      when "job"    then job(request["id"].as_i).to_json
+      when "cancel" then @queue.cancel(request["id"].as_i).to_json
       else               raise Error.new("unknown command '#{command}'")
       end
     end
@@ -44,10 +50,31 @@ module SSHBridge
     private def reload : String
       @config = Config.load
       @store = PeerStore.load
+      @queue.max_per_peer = @config.max_jobs
       reroute
       SSH.write_config(@store.values)
       sync_links
       {ok: true}.to_json
+    end
+
+    # Queues a copy of *request* so clients cannot set its state or history.
+    private def submit(request : Job) : Job
+      raise Error.new("'#{request.peer}' is not paired") unless @store[request.peer]?
+      @queue.submit(Job.new(request.kind, request.peer, request.paths, request.destination, request.command))
+    end
+
+    private def job(id : Int32) : Job
+      @queue.list.find(&.id.==(id)) || raise Error.new("no job #{id}")
+    end
+
+    private def connected?(name : String) : Bool
+      @links[name]?.try(&.state.connected?) || false
+    end
+
+    private def ended(job : Job) : Nil
+      Log.info { "job #{job.id} #{job.state.to_s.downcase}: #{job.label}" }
+      title = job.state.done? ? "Done" : "Failed"
+      @relay.notify("#{title}: #{job.label}", job.detail)
     end
 
     private def relayed(json : String) : String
@@ -149,11 +176,12 @@ module SSHBridge
           forwards: link.try(&.forwards.map(&.to_s)) || [] of String,
         )
       end
-      Status.new(@config.name, VERSION, @started_at, Service.sshd_state, peers)
+      Status.new(@config.name, VERSION, @started_at, Service.sshd_state, peers, @queue.list.select(&.state.active?))
     end
 
     private def shutdown(server : Control::Server, discovery : Discovery) : NoReturn
       Log.info { "#{@config.name}: shutting down" }
+      @queue.shutdown
       @links.each_value(&.stop)
       discovery.close
       server.close

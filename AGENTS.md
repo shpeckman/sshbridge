@@ -11,7 +11,8 @@ OpenSSH keys, config and persistent connections between them.
   use sudo; needs a terminal. Rerunning is safe. Undo: `sshbridge disable`.
 - Update to the newest version: `sshbridge update` (git pull in the checkout the
   binary was built from, `make install` via sudo, restart; needs a TTY for sudo).
-- Restart after config changes: `sshbridge restart`. Logs:
+- Restart after config changes: `sshbridge restart`. `restart` and `update`
+  refuse while background jobs are active; pass `--force` to interrupt them. Logs:
   `journalctl --user -u sshbridge`.
 - Requires `ssh`, `ssh-keygen`, `rsync` on both machines and `sshd` running on
   any machine that should be reachable.
@@ -24,8 +25,15 @@ OpenSSH keys, config and persistent connections between them.
 - `sshbridge run PEER -- CMD...` — preferred way to execute on another machine;
   exit status is the remote command's (255 = ssh failure). No TTY when stdin or
   stdout is not a terminal.
-- `sshbridge send PEER PATH... [--to DIR]`, `sshbridge get PEER PATH... [--to DIR]`
-  — rsync; remote paths relative to the remote home.
+- `sshbridge send PEER PATH... [--to DIR] [--wait]`, `sshbridge get PEER PATH... [--to DIR] [--wait]`
+  — rsync as a daemon job; remote paths relative to the remote home, local
+  paths relative to the caller's directory. Without `--wait` they print
+  `job N queued: ...` and exit 0 immediately; use `--wait` (or
+  `sshbridge watch N`) to block until done and get the outcome as exit status.
+- `sshbridge run -d PEER -- CMD...` — background command; no stdin/TTY.
+  Output: `~/.local/state/sshbridge/jobs/N.log`.
+- `sshbridge jobs`, `sshbridge watch N` (exit 0 done, the failure's exit code
+  or 1), `sshbridge cancel N`.
 - Plain `ssh PEER`, `scp`, `rsync -e ssh` also work after pairing, because
   `~/.ssh/config` includes the generated config.
 
@@ -56,6 +64,12 @@ OpenSSH keys, config and persistent connections between them.
 - `sshbridge relay` is internal (peers call it over ssh); do not invoke it.
 - Off the LAN, peers are reached over Tailscale only if both had Tailscale up
   when they paired; otherwise re-pair. `status` shows the address in use.
+
+- The remote login shell parses `run` commands (fish on CachyOS by default);
+  wrap bash syntax in `bash -c '...'`.
+- A job's error column shows the first stderr line; full output is in its log.
+- Background transfers retry up to 3 times on connection loss; `run -d` jobs
+  never retry.
 
 ## Errors
 

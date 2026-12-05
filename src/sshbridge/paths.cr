@@ -65,6 +65,23 @@ module SSHBridge
       end
     end
 
+    def state_dir : Path
+      base = ENV["XDG_STATE_HOME"]?.presence || (Path.home / ".local" / "state").to_s
+      Path[base, "sshbridge"]
+    end
+
+    def jobs_file : Path
+      state_dir / "jobs.json"
+    end
+
+    def job_logs : Path
+      state_dir / "jobs"
+    end
+
+    def job_log(id : Int32) : Path
+      job_logs / "#{id}.log"
+    end
+
     def control_socket : Path
       runtime_dir / "control.sock"
     end
