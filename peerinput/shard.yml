@@ -1,0 +1,16 @@
+name: peerinput
+version: 0.1.0
+
+authors:
+  - shpeckman <244815814+shpeckman@users.noreply.github.com>
+
+description: |
+  Share one machine's keyboard and touchpad with the user's other machines over sshbridge.
+
+targets:
+  peerinput:
+    main: src/peerinput.cr
+
+crystal: '>= 1.21.0'
+
+license: MIT
