@@ -34,10 +34,10 @@ module SSHBridge
       Command.new("run", "[-d] PEER CMD...", "Run CMD on PEER; flags after CMD belong to CMD", 2, nil,
         flags: [Flag.new('d', "detach", nil, "Run as a background job (see: sshbridge jobs)")], args: [Arg::Peer, Arg::Text], passthrough: 1,
         examples: ["sshbridge run mainframe df -h", "sshbridge run mainframe -d make -j8"]) { |inv| CLI.run_remote(inv.args.first, inv.args[1..], inv.flag?("detach")) },
-      Command.new("dock", "[open|run|read|interrupt|close] PEER [-T SECONDS] [CMD...]", "Drive a shell on PEER in a kitty window docked below this one (default: open)", 1, nil,
+      Command.new("dock", "[open|run|read|interrupt|close] PEER [DIR | [-T SECONDS] CMD...]", "Drive a shell on PEER in a kitty window docked below this one (default: open, in DIR)", 1, nil,
         flags: [Flag.new('T', "timeout", "SECONDS", "How long run waits for CMD (default: 60)")], args: [Arg::Choice, Arg::Peer, Arg::Text],
         choices: DOCK_ACTIONS, passthrough: 2,
-        examples: ["sshbridge dock mainframe", "sshbridge dock run mainframe make -j8", "sshbridge dock read mainframe", "sshbridge dock close mainframe"]) { |inv| CLI.dock(inv.args, inv.value("timeout")) },
+        examples: ["sshbridge dock mainframe", "sshbridge dock mainframe ~/src/app", "sshbridge dock run mainframe make -j8", "sshbridge dock read mainframe", "sshbridge dock close mainframe"]) { |inv| CLI.dock(inv.args, inv.value("timeout")) },
       Command.new("cp", "[-a] [-w] SOURCE... DEST", "Copy between here and a peer, scp style; PEER:PATH marks the remote side", 2, nil,
         flags: [ALL, WAIT], args: [Arg::Location],
         examples: ["sshbridge cp report.pdf mainframe:     # to the peer's inbox", "sshbridge cp mainframe:logs/ .", "sshbridge cp -w a.iso b.iso mainframe:/srv/iso/"]) { |inv| CLI.copy(inv.args, inv.flag?("wait"), inv.flag?("all")) },
@@ -216,10 +216,10 @@ module SSHBridge
       action = DOCK_ACTIONS.includes?(args.first) ? args.shift : "open"
       name = args.shift? || raise UsageError.new("missing argument", "dock")
       raise UsageError.new("missing CMD", "dock") if action == "run" && args.empty?
-      raise UsageError.new("too many arguments", "dock") if action != "run" && !args.empty?
+      raise UsageError.new("too many arguments", "dock") if action != "run" && args.size > (action == "open" ? 1 : 0)
       PeerStore.load.fetch(name)
       case action
-      when "open"      then puts "dock #{Dock.open(name)}: #{name}"
+      when "open"      then puts "dock #{Dock.open(name, args.first?)}: #{name}"
       when "run"       then exit Dock.run(name, args, seconds(timeout))
       when "read"      then print Dock.read(name)
       when "interrupt" then Dock.interrupt(name)
@@ -240,13 +240,13 @@ module SSHBridge
     def send(name : String, paths : Array(String), to : String?, wait : Bool, all : Bool = false) : Nil
       PeerStore.load.fetch(name)
       paths.each { |path| raise Error.new("#{path}: no such file or directory") unless File.exists?(path) }
-      queue(Job.transfer(Job::Kind::Send, name, paths.map { |path| absolute(path) }, to || Config.load.inbox, all), wait)
+      queue(Job.transfer(Job::Kind::Send, name, paths.map { |path| absolute(path) }, SSH.remote_path(to || Config.load.inbox), all), wait)
     end
 
     def get(name : String, paths : Array(String), to : String?, wait : Bool, all : Bool = false) : Nil
       PeerStore.load.fetch(name)
       destination = to ? absolute(to) : (Path.home / Config.load.inbox).to_s
-      queue(Job.transfer(Job::Kind::Get, name, paths, destination, all), wait)
+      queue(Job.transfer(Job::Kind::Get, name, paths.map { |path| SSH.remote_path(path) }, destination, all), wait)
     end
 
     def jobs(json : Bool) : Nil

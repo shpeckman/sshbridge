@@ -83,7 +83,7 @@ tailnet address.
 | `sshbridge unpair PEER` | Revokes PEER's key and forgets it (run on both sides) |
 | `sshbridge connect PEER` / `sshbridge PEER` | Interactive shell on PEER. Command names win over peer names |
 | `sshbridge run [-d] PEER CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive. `-d`/`--detach` queues it as a background job (no TTY, no stdin; output in the job log) that keeps running on PEER when the connection drops. Options after CMD belong to CMD; `--` is optional |
-| `sshbridge dock [open\|run\|read\|interrupt\|close] PEER [-T SECONDS] [CMD...]` | Shell on PEER in a kitty window docked below the current one (25% of its height), for watching an agent work; see [Docked shell](#docked-shell). Plain `dock PEER` opens it |
+| `sshbridge dock [open\|run\|read\|interrupt\|close] PEER [DIR \| [-T SECONDS] CMD...]` | Shell on PEER in a kitty window docked below the current one (25% of its height), for watching an agent work; see [Docked shell](#docked-shell). Plain `dock PEER [DIR]` opens it, in DIR when given |
 | `sshbridge cp [-a] [-w] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side, exactly one side is remote, `PEER:` alone is PEER's inbox |
 | `sshbridge send PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of files/directories to DIR on PEER (default: PEER's inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
 | `sshbridge get PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of remote PATHs to local DIR (default: local inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
@@ -103,7 +103,9 @@ arguments, except after `run`'s CMD. A mistyped command or peer name gets a
 "Did you mean" suggestion. Tables use color on a terminal unless `NO_COLOR`
 is set. `--json` prints the daemon's data unformatted for scripts.
 
-Remote paths are relative to the remote home directory. Transfers use
+Remote paths are relative to the remote home directory; a path in the local
+home (`~/x`, expanded by your shell) means the same path in the remote home.
+Transfers use
 `rsync --archive` with zstd compression and skip files that the sending
 side's `.gitignore` files exclude (virtualenvs, caches, build output); pass
 `--all` to copy them too. Unfinished files wait in a `.sshbridge-partial`
@@ -174,7 +176,9 @@ sshbridge completion fish > ~/.config/fish/completions/sshbridge.fish
 
 `sshbridge dock PEER` opens a kitty window docked to the bottom edge of the
 window it runs in, logged into PEER, and prints `dock ID: PEER`. Rerunning it
-reuses the open dock. The dock keeps focus off itself; click it to type. It
+reuses the open dock. `sshbridge dock PEER DIR` also changes into DIR there
+(`~/src/app`, or relative to the remote home); it exits 1 when DIR does not
+exist, leaving the dock open. The dock keeps focus off itself; click it to type. It
 closes with its window, or when its ssh connection ends.
 
 - `dock run PEER CMD...` types CMD into the dock, waits for the next prompt
@@ -238,7 +242,10 @@ foreground.
 The remote login shell (e.g. fish) runs CMD. A CMD given as one argument is
 passed as a shell command line (`sshbridge run mainframe 'echo $HOME | wc'`);
 several arguments are quoted so each reaches the remote program unchanged
-(`sshbridge run mainframe bash -c 'echo $HOME'`).
+(`sshbridge run mainframe bash -c 'echo $HOME'`), except that `~`, `~/...`
+and paths in the local home (your shell's expansion of `~`) become the same
+paths in the remote home: `sshbridge run mainframe ls ~/src` lists
+mainframe's `~/src`. `dock run` follows the same rules.
 
 ## Configuration
 

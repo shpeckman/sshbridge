@@ -60,9 +60,10 @@ GitHub non-interactively (exit 2 on arguments); restart sessions afterwards.
 - `sshbridge jobs [--json]`, `sshbridge watch [N]` (exit 0 done, the
   failure's exit code or 1), `sshbridge cancel [N]`. Without N, `watch` and
   `cancel` pick the newest active job; pass N when other jobs may run.
-- `sshbridge dock PEER` — opens (or reuses) a kitty window docked below the
-  caller's window (`$KITTY_WINDOW_ID`), logged into PEER, so the user can
-  watch; prints `dock ID: PEER`. `sshbridge dock run [-T SECONDS] PEER CMD...`
+- `sshbridge dock PEER [DIR]` — opens (or reuses) a kitty window docked below
+  the caller's window (`$KITTY_WINDOW_ID`), logged into PEER, so the user can
+  watch, and changes into DIR when given (exit 1 when DIR does not exist);
+  prints `dock ID: PEER`. `sshbridge dock run [-T SECONDS] PEER CMD...`
   types CMD there, waits for the prompt (default 60 s), prints its output and
   exits with its status; 124 = still running (screen printed). `dock read
   PEER` prints the screen, `dock interrupt PEER` sends Ctrl-C, `dock close
@@ -111,6 +112,9 @@ GitHub non-interactively (exit 2 on arguments); restart sessions afterwards.
 - `run` with one CMD argument passes it as a command line to the remote
   login shell (fish on CachyOS by default); with several arguments each is
   quoted and reaches the program unchanged, so `run PEER bash -c 'a; b'` works.
+  Exception: `~`, `~/...` and paths in the local home become the peer's home
+  (`run PEER ls ~/src` lists the peer's `~/src`); the same holds for `dock`,
+  `dock run`, `get` paths and `send -t`.
 - A job's error column shows the first stderr line; full output is in its log.
 - Background jobs retry on connection loss and fail after 3 drops in a row
   without progress; `run -d` reattaches to the still-running command.

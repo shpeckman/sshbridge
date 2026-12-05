@@ -17,17 +17,49 @@ module SSHBridge
       ["-F", Paths.ssh_config.to_s].concat(extra)
     end
 
+    # Words that mean the same unquoted in POSIX sh and fish.
+    PLAIN = /\A[A-Za-z0-9_@+=:,.\/-]+\z/
+
     # Joins *words* into one remote command line. A single word is passed
     # verbatim so it can carry shell syntax; several words are quoted so the
-    # remote login shell sees each one unchanged.
-    def command(words : Array(String)) : String
-      words.size == 1 ? words.first : words.join(' ') { |word| quote(word) }
+    # remote login shell sees each one unchanged, except that paths in the
+    # local home become paths in the peer's home. With *bare*, words without
+    # special characters stay unquoted.
+    def command(words : Array(String), bare : Bool = false) : String
+      words.size == 1 ? words.first : words.join(' ') { |word| word(word, bare) }
+    end
+
+    # Quotes *word* like `#command`.
+    def word(word : String, bare : Bool = false) : String
+      if rest = in_home(word)
+        return rest.empty? ? "~" : "~/#{word(rest, bare)}"
+      end
+      bare && PLAIN.matches?(word) ? word : quote(word)
+    end
+
+    # Returns *path* as rsync's remote side takes it: paths in the local home
+    # (expanded from `~` by the caller's shell) and `~/...` become relative to
+    # the peer's home.
+    def remote_path(path : String) : String
+      in_home(path).try { |rest| rest.empty? ? "." : rest } || path
     end
 
     # Quotes *word* for both POSIX sh and fish: fish treats `\` specially
     # inside single quotes, so backslashes and quotes go in double quotes.
     def quote(word : String) : String
       "'#{word.gsub(/['\\]/) { |char| char == "'" ? %('"'"') : %('"\\\\"') }}'"
+    end
+
+    # Returns the part of *path* below the home directory, "" for the home
+    # itself, or nil when *path* is not in it. Both `~` and the local home
+    # count: the caller's shell expands `~` to this machine's home.
+    private def in_home(path : String) : String?
+      return "" if path == "~"
+      return path[2..] if path.starts_with?("~/")
+      home = Path.home.to_s.rchop('/')
+      return if home.empty?
+      return "" if path == home
+      path[home.size + 1..] if path.starts_with?("#{home}/")
     end
 
     # Remote shell command for `rsync -e`.

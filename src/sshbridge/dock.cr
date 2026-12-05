@@ -18,18 +18,23 @@ module SSHBridge
     POLL         = 100.milliseconds
     READY_WAIT   = 20.seconds
     TIMEOUT_EXIT = 124
-    PLAIN        = /\A[A-Za-z0-9_@+=:,.\/-]+\z/
     PAGERS       = %w(PAGER=cat GIT_PAGER=cat SYSTEMD_PAGER=cat MANPAGER=cat)
 
     # State of a dock window, from `kitten @ ls`.
     record Window, id : Int64, at_prompt : Bool, exit_status : Int32
 
     # Opens the dock for *peer*, or reuses the open one, and waits for its
-    # first prompt. Returns the kitty window id.
-    def open(peer : String) : Int64
-      if window = find(peer)
-        return window.id
+    # first prompt. With *dir*, changes into it there. Returns the kitty
+    # window id.
+    def open(peer : String, dir : String? = nil) : Int64
+      id = find(peer).try(&.id) || launch(peer)
+      if dir && execute(peer, SSH.command(["cd", dir], bare: true), READY_WAIT) != 0
+        raise Error.new("cannot change to #{SSH.word(dir, bare: true)} on #{peer}")
       end
+      id
+    end
+
+    private def launch(peer : String) : Int64
       shell = "env #{PAGERS.join(' ')} \"$SHELL\" -l"
       args = ["launch", "--type=window-dock", "--dock-edge=#{EDGE}", "--dock-size=#{SIZE}",
               "--keep-focus", "--next-to=id:#{owner}", "--title=sshbridge: #{peer}",
@@ -43,7 +48,10 @@ module SSHBridge
     # and prints the command's output. Returns its exit status, or
     # `TIMEOUT_EXIT` after printing the screen when it is still running.
     def run(peer : String, words : Array(String), timeout : Time::Span) : Int32
-      command = command(words)
+      execute(peer, SSH.command(words, bare: true), timeout)
+    end
+
+    private def execute(peer : String, command : String, timeout : Time::Span) : Int32
       window = fetch(peer)
       unless window.at_prompt
         raise Error.new("a command is still running in the dock: sshbridge dock read #{peer}, or: sshbridge dock interrupt #{peer}")
@@ -95,13 +103,6 @@ module SSHBridge
       return unless runtime && pid
       path = Path[runtime, "kitty-#{pid}"]
       "unix:#{path}" if File.exists?(path)
-    end
-
-    # Like `SSH.command`, but leaves plain words unquoted so the command the
-    # user watches being typed reads naturally.
-    def command(words : Array(String)) : String
-      return words.first if words.size == 1
-      words.join(' ') { |word| PLAIN.matches?(word) ? word : SSH.quote(word) }
     end
 
     private def wait_ready(peer : String, id : Int64) : Nil

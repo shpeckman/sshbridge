@@ -287,8 +287,18 @@ describe SSHBridge::Job do
   end
 
   it "joins dock commands with plain words unquoted" do
-    SSHBridge::Dock.command(["echo $HOME | wc"]).should eq("echo $HOME | wc")
-    SSHBridge::Dock.command(["ls", "-la", "*.cr", "it's"]).should eq(%(ls -la '*.cr' 'it'"'"'s'))
+    SSHBridge::SSH.command(["echo $HOME | wc"], bare: true).should eq("echo $HOME | wc")
+    SSHBridge::SSH.command(["ls", "-la", "*.cr", "it's"], bare: true).should eq(%(ls -la '*.cr' 'it'"'"'s'))
+  end
+
+  it "maps the local home to the peer's" do
+    home = Path.home.to_s
+    SSHBridge::SSH.command(["ls", "#{home}/a b", home, "~/x", "/tmp/#{home}"]).should eq(%('ls' ~/'a b' ~ ~/'x' '/tmp/#{home}'))
+    SSHBridge::SSH.command(["cd", "#{home}/src"], bare: true).should eq("cd ~/src")
+    SSHBridge::SSH.remote_path("#{home}/x/y").should eq("x/y")
+    SSHBridge::SSH.remote_path("~/x").should eq("x")
+    SSHBridge::SSH.remote_path(home).should eq(".")
+    SSHBridge::SSH.remote_path("/etc/hosts").should eq("/etc/hosts")
   end
 
   it "recognizes the same work" do

@@ -41,8 +41,9 @@ manages their SSH keys and connections. Peer names are lowercase hostnames.
 When the user wants to see the work, or asks for a dock or a terminal they can
 watch, use the dock instead of `run`:
 
-- `sshbridge dock PEER` — opens a kitty window docked below this session's
-  window, logged into PEER (reuses an open one).
+- `sshbridge dock PEER [DIR]` — opens a kitty window docked below this
+  session's window, logged into PEER (reuses an open one), and changes into
+  DIR when given (`~/src/app` means the peer's home).
 - `sshbridge dock run PEER CMD...` — types CMD there; prints its output and
   exits with its status. `-T SECONDS` (before PEER) sets the wait, default 60;
   exit 124 means still running: `sshbridge dock read PEER` to look,
