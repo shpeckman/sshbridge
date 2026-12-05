@@ -16,8 +16,9 @@ module SSHBridge
     getter latency_ms : Float64?
     getter error : String?
     getter forwards : Array(String)
+    getter route : String?
 
-    def initialize(@name, @paired, @address, @last_seen, @online, @state, @since, @latency_ms, @error, @forwards = [] of String)
+    def initialize(@name, @paired, @address, @last_seen, @online, @state, @since, @latency_ms, @error, @forwards = [] of String, @route = nil)
     end
   end
 
@@ -53,7 +54,15 @@ module SSHBridge
       end
       reply
     rescue ex : Socket::Error | IO::Error
-      raise Error.new("daemon not reachable (#{ex.message}). Start it: sshbridge enable")
+      raise Error.new(Service.daemon_down(ex.message))
+    end
+
+    # Returns whether the daemon accepts connections on its control socket.
+    def ping : Bool
+      UNIXSocket.open(Paths.control_socket.to_s) { |socket| socket.puts({cmd: "status"}.to_json); socket.gets }
+      true
+    rescue Socket::Error | IO::Error
+      false
     end
 
     def status : Status

@@ -50,7 +50,7 @@ On machine B, within 120 seconds:
 sshbridge pair a            # A's name as shown in `sshbridge status`, or its IP
 ```
 
-Both terminals show the same six-digit code. Answer `y` on both if they match.
+Both terminals show the same six-digit code (shown as `123 456` in a box). Answer `y` on both if they match.
 Afterwards each side can `ssh <name>` the other, with or without sshbridge.
 
 ## Away from the LAN (Tailscale)
@@ -67,31 +67,40 @@ the other machine's tailnet IP: `sshbridge pair 100.x.y.z`.
 
 The daemon then routes each peer automatically: over the LAN while the peer's
 beacons arrive, over the tailnet otherwise. `ssh <name>`, `run`, `send` and
-`get` work the same on either route. `sshbridge peers` shows the stored
+`get` work the same on either route. `sshbridge status --paired` shows the stored
 tailnet address.
 
 ## Commands
 
 | Command | Does |
 | --- | --- |
-| `sshbridge enable [--linger]` | Sets up service, sshd, firewall (see Install) |
+| `sshbridge enable [-l\|--linger]` | Sets up service, sshd, firewall (see Install) |
 | `sshbridge disable` | Removes the service, closes discovery/pairing ports |
-| `sshbridge restart [--force]` | Restarts the service, e.g. after config changes. Refuses while jobs are active unless `--force` |
-| `sshbridge update [--force]` | Pulls the checkout it was built from, rebuilds and installs (sudo) if the version changed, then restarts the service. Refuses while jobs are active unless `--force`. On a peer: `ssh -t <peer> sshbridge update` |
-| `sshbridge status` | Daemon uptime, service and sshd state, every discovered or paired peer: current address, reachability, link state, latency, last error |
-| `sshbridge peers` | Paired peers with login and pairing date |
+| `sshbridge restart [-f\|--force]` | Checks the config, restarts the service and waits up to 5 s until the daemon answers; on failure prints the last log lines. Refuses while jobs are active unless `--force` |
+| `sshbridge update [-f\|--force]` | Pulls the checkout it was built from, rebuilds and installs (sudo) if the version changed, then restarts the service. Refuses while jobs are active unless `--force`. On a peer: `ssh -t <peer> sshbridge update` |
+| `sshbridge status [-p\|--paired] [--json]` | Daemon uptime, service and sshd state, every discovered or paired peer: route (`lan`, `tailnet` or `offline`), address, link state, latency; a peer's last error appears on a line under it. `--paired` lists paired peers with login, Tailscale address and pairing date |
 | `sshbridge pair [PEER\|IP]` | Waits for a request, or pairs with PEER |
 | `sshbridge unpair PEER` | Revokes PEER's key and forgets it (run on both sides) |
-| `sshbridge connect PEER` | Interactive shell on PEER |
-| `sshbridge run PEER [--] CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive |
-| `sshbridge run -d PEER [--] CMD...` | Queues CMD as a background job (no TTY, no stdin); output goes to the job log |
-| `sshbridge send PEER PATH... [--to DIR] [--wait]` | Queues a copy of files/directories to DIR on PEER (default: PEER's inbox); `--wait` follows it |
-| `sshbridge get PEER PATH... [--to DIR] [--wait]` | Queues a copy of remote PATHs to local DIR (default: local inbox); `--wait` follows it |
-| `sshbridge jobs` | Lists running, queued and recent jobs with progress or outcome |
-| `sshbridge watch ID` | Follows a job: progress for transfers, live output for `run -d`; exits with the job's outcome. Ctrl-C stops watching, not the job |
-| `sshbridge cancel ID` | Stops a queued or running job |
+| `sshbridge connect PEER` / `sshbridge PEER` | Interactive shell on PEER. Command names win over peer names |
+| `sshbridge run [-d] PEER CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive. `-d`/`--detach` queues it as a background job (no TTY, no stdin; output in the job log). Options after CMD belong to CMD; `--` is optional |
+| `sshbridge cp [-w] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side, exactly one side is remote, `PEER:` alone is PEER's inbox |
+| `sshbridge send PEER PATH... [-t DIR] [-w]` | Queues a copy of files/directories to DIR on PEER (default: PEER's inbox); `-w`/`--wait` follows it |
+| `sshbridge get PEER PATH... [-t DIR] [-w]` | Queues a copy of remote PATHs to local DIR (default: local inbox); `-w`/`--wait` follows it |
+| `sshbridge jobs [--json]` | Lists running, queued and recent jobs with progress or outcome |
+| `sshbridge watch [ID]` | Follows a job (default: the newest active one, else the newest): progress for transfers, live output for `run -d`; exits with the job's outcome. Ctrl-C stops watching, not the job |
+| `sshbridge cancel [ID]` | Stops a queued or running job (default: the newest active one) |
+| `sshbridge logs [-f] [-n LINES]` | The service log (journalctl); `-f` follows it |
+| `sshbridge doctor` | Checks config, key, `~/.ssh/config` include, service, daemon, sshd, firewall, Tailscale and an ssh login to every peer; prints `ok`/`warn`/`FAIL` per check with the fixing command. Exits 1 when a check fails |
+| `sshbridge config [show\|check\|edit\|path]` | `show` (default) prints the effective config, `check` validates it, `edit` opens `$VISUAL`/`$EDITOR`, re-opens it while invalid and offers a restart, `path` prints its location |
+| `sshbridge completion bash\|zsh\|fish` | Prints the shell completion script (see Shell completion) |
 | `sshbridge daemon` | Runs the daemon in the foreground |
-| `sshbridge version` / `help` | |
+| `sshbridge version` | Prints the version |
+| `sshbridge help [COMMAND]` | Lists commands, or COMMAND's options and examples; same as `COMMAND --help` |
+
+Every command takes `-h`/`--help`. Options may come before or after
+arguments, except after `run`'s CMD. A mistyped command or peer name gets a
+"Did you mean" suggestion. Tables use color on a terminal unless `NO_COLOR`
+is set. `--json` prints the daemon's data unformatted for scripts.
 
 Remote paths are relative to the remote home directory. Transfers use
 `rsync --archive --partial`, so interrupted copies resume when rerun.
@@ -101,10 +110,12 @@ Example:
 
 ```sh
 sshbridge send mainframe ~/Pictures/wallpaper.png
-sshbridge get mainframe Documents/notes.md --to /tmp --wait
-sshbridge run mainframe -- sudo pacman -Syu
-sshbridge run -d mainframe -- make -C ~/src/project
-sshbridge watch 3
+sshbridge get mainframe Documents/notes.md -t /tmp -w
+sshbridge cp mainframe:Documents/notes.md .
+sshbridge cp report.pdf mainframe:
+sshbridge run mainframe sudo pacman -Syu
+sshbridge run -d mainframe make -C ~/src/project
+sshbridge watch
 ```
 
 Exit codes: `0` success, `1` sshbridge error, `2` usage error; foreground
@@ -112,9 +123,30 @@ Exit codes: `0` success, `1` sshbridge error, `2` usage error; foreground
 job's (`0` done, the command's or rsync's code when failed, `1` cancelled or
 interrupted).
 
+## Shell completion
+
+Completes commands, options, peer names, job ids, local paths and remote
+paths (over ssh, 3 s timeout). Load it once per shell:
+
+```sh
+# bash: ~/.bashrc
+source <(sshbridge completion bash)
+# zsh: ~/.zshrc (after compinit)
+source <(sshbridge completion zsh)
+# fish
+sshbridge completion fish > ~/.config/fish/completions/sshbridge.fish
+```
+
+## Troubleshooting
+
+Start with `sshbridge doctor`; each failed check names the command that fixes
+it. When the daemon is down, commands that need it say why (service not
+installed, failed, or still starting) and show the last log lines;
+`sshbridge logs -f` follows the full log.
+
 ## Background jobs
 
-`send`, `get` and `run -d` hand the work to the daemon and return at once
+`cp`, `send`, `get` and `run -d` hand the work to the daemon and return at once
 with a job id. The daemon:
 
 - starts a job when the peer's connection is up, at most `max_jobs` per peer

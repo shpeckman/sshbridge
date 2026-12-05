@@ -12,28 +12,40 @@ OpenSSH keys, config and persistent connections between them.
 - Update to the newest version: `sshbridge update` (git pull in the checkout the
   binary was built from, `make install` via sudo, restart; needs a TTY for sudo).
 - Restart after config changes: `sshbridge restart`. `restart` and `update`
-  refuse while background jobs are active; pass `--force` to interrupt them. Logs:
-  `journalctl --user -u sshbridge`.
+  refuse while background jobs are active; pass `--force` to interrupt them.
+  `restart` exits 1 with log lines if the daemon does not answer within 5 s.
+  Logs: `sshbridge logs [-n LINES] [-f]`.
+- Diagnose: `sshbridge doctor` — one line per check (`ok`/`warn`/`FAIL`) with
+  the fixing command; exit 1 when any check fails.
+- Help: `sshbridge help COMMAND` or `sshbridge COMMAND --help`.
 - Requires `ssh`, `ssh-keygen`, `rsync` on both machines and `sshd` running on
   any machine that should be reachable.
 
 ## Commands an agent can use non-interactively
 
-- `sshbridge status` — human-readable table; fails with exit 1 and
-  `sshbridge: daemon not reachable ...` when the daemon is down.
-- `sshbridge peers` — paired peers.
-- `sshbridge run PEER -- CMD...` — preferred way to execute on another machine;
+- `sshbridge status --json` — daemon state and peers (`.peers[].route` is
+  `lan`, `tailnet` or `offline`); exits 1 with `sshbridge: daemon not ...`
+  and the reason when the daemon is down. Without `--json`: a table.
+- `sshbridge status --paired [--json]` — paired peers (`peers` is a hidden
+  alias).
+- `sshbridge run PEER CMD...` — preferred way to execute on another machine;
   exit status is the remote command's (255 = ssh failure). No TTY when stdin or
-  stdout is not a terminal.
-- `sshbridge send PEER PATH... [--to DIR] [--wait]`, `sshbridge get PEER PATH... [--to DIR] [--wait]`
+  stdout is not a terminal. Options after CMD go to CMD; `--` is optional.
+- `sshbridge cp SOURCE... PEER:DIR`, `sshbridge cp PEER:PATH... DEST` —
+  scp syntax for `send`/`get`; `PEER:` alone is the inbox. Arguments with a
+  `/` before the first `:` are local.
+- `sshbridge send PEER PATH... [-t DIR] [-w]`, `sshbridge get PEER PATH... [-t DIR] [-w]`
   — rsync as a daemon job; remote paths relative to the remote home, local
   paths relative to the caller's directory. Without `--wait` they print
   `job N queued: ...` and exit 0 immediately; use `--wait` (or
   `sshbridge watch N`) to block until done and get the outcome as exit status.
 - `sshbridge run -d PEER -- CMD...` — background command; no stdin/TTY.
   Output: `~/.local/state/sshbridge/jobs/N.log`.
-- `sshbridge jobs`, `sshbridge watch N` (exit 0 done, the failure's exit code
-  or 1), `sshbridge cancel N`.
+- `sshbridge jobs [--json]`, `sshbridge watch [N]` (exit 0 done, the
+  failure's exit code or 1), `sshbridge cancel [N]`. Without N, `watch` and
+  `cancel` pick the newest active job; pass N when other jobs may run.
+- `sshbridge config show|check|path` — effective config, validation (exit 1
+  when invalid), file location. `config edit` is interactive.
 - Plain `ssh PEER`, `scp`, `rsync -e ssh` also work after pairing, because
   `~/.ssh/config` includes the generated config.
 
@@ -42,7 +54,8 @@ OpenSSH keys, config and persistent connections between them.
 - `sshbridge enable` / `disable` ask before running sudo commands.
 - `sshbridge pair [PEER|IP]` needs the daemon running and a human on both machines to compare a
   six-digit code and type `y`. Do not automate it.
-- `sshbridge connect PEER` opens a shell.
+- `sshbridge connect PEER` (or `sshbridge PEER`) opens a shell.
+- `sshbridge config edit` opens an editor and asks before restarting.
 
 ## Gotchas
 
@@ -61,7 +74,10 @@ OpenSSH keys, config and persistent connections between them.
   see README) and apply after `sshbridge restart`. Forwards bind 127.0.0.1.
 - Clipboard/notification relay mirrors everything while a link is connected;
   never place secrets on the clipboard expecting them to stay local.
-- `sshbridge relay` is internal (peers call it over ssh); do not invoke it.
+- `sshbridge relay` and `sshbridge __complete` are internal (peers and shell
+  completion call them); do not invoke them.
+- A peer named like a command (`status`, `logs`, ...) cannot use the
+  `sshbridge PEER` shortcut; use `sshbridge connect PEER`.
 - Off the LAN, peers are reached over Tailscale only if both had Tailscale up
   when they paired; otherwise re-pair. `status` shows the address in use.
 
@@ -74,4 +90,7 @@ OpenSSH keys, config and persistent connections between them.
 ## Errors
 
 All sshbridge errors print `sshbridge: <message>` to stderr and exit 1; usage
-errors exit 2 and print help.
+errors (unknown command or option, wrong argument count) exit 2 and print the
+command's usage line. Unknown commands and peer names add
+`Did you mean '<name>'?`. Daemon-down errors name the cause and the next
+command (`sshbridge enable`, `sshbridge restart` or `sshbridge logs`).

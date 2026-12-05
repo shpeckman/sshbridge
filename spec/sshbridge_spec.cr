@@ -299,3 +299,86 @@ describe SSHBridge::Job do
     copy.command.should eq(["ls"])
   end
 end
+
+describe SSHBridge::Format do
+  it "adds notes under their row" do
+    SSHBridge::Format.table(%w(A B), [%w(x y), %w(z w)], {1 => "broken"}).should eq("A  B\nx  y\nz  w\n  └ broken\n")
+  end
+
+  it "suggests the closest word" do
+    SSHBridge::Format.suggest("stauts", %w(status pair)).should eq(" Did you mean 'status'?")
+    SSHBridge::Format.suggest("zzzzzz", %w(status pair)).should eq("")
+  end
+end
+
+describe SSHBridge::CLI do
+  it "parses flags anywhere before the passthrough" do
+    inv = SSHBridge::CLI.find("send").not_nil!.parse(%w(mainframe a.txt -t Pictures -w)).not_nil!
+    inv.args.should eq(%w(mainframe a.txt))
+    inv.value("to").should eq("Pictures")
+    inv.flag?("wait").should be_true
+  end
+
+  it "leaves flags after the command of run alone" do
+    inv = SSHBridge::CLI.find("run").not_nil!.parse(%w(-d mainframe ls -la)).not_nil!
+    inv.args.should eq(%w(mainframe ls -la))
+    inv.flag?("detach").should be_true
+  end
+
+  it "returns nil for --help" do
+    SSHBridge::CLI.find("status").not_nil!.parse(%w(--help)).should be_nil
+  end
+
+  it "rejects unknown options and missing arguments" do
+    expect_raises(SSHBridge::UsageError, /unknown option/) { SSHBridge::CLI.find("status").not_nil!.parse(%w(--bogus)) }
+    expect_raises(SSHBridge::UsageError, /missing/) { SSHBridge::CLI.find("unpair").not_nil!.parse([] of String) }
+  end
+end
+
+describe SSHBridge::Copy do
+  it "sends when the destination is remote" do
+    plan = SSHBridge::Copy.parse(%w(a.txt b/ mainframe:docs))
+    plan.kind.send?.should be_true
+    plan.peer.should eq("mainframe")
+    plan.paths.should eq(%w(a.txt b/))
+    plan.destination.should eq("docs")
+  end
+
+  it "uses the inbox for an empty remote path" do
+    SSHBridge::Copy.parse(%w(a.txt mainframe:)).destination.should be_nil
+  end
+
+  it "gets when the sources are remote" do
+    plan = SSHBridge::Copy.parse(%w(mainframe:logs/ mainframe:x .))
+    plan.kind.get?.should be_true
+    plan.paths.should eq(%w(logs/ x))
+    plan.destination.should eq(".")
+  end
+
+  it "treats paths with a slash before the colon as local" do
+    SSHBridge::Copy.remote("./a:b").should be_nil
+    SSHBridge::Copy.remote("/x:y").should be_nil
+  end
+
+  it "rejects copies without exactly one remote side" do
+    expect_raises(SSHBridge::UsageError, /local/) { SSHBridge::Copy.parse(%w(a b)) }
+    expect_raises(SSHBridge::UsageError, /both remote/) { SSHBridge::Copy.parse(%w(p:a q:b)) }
+    expect_raises(SSHBridge::UsageError, /one peer/) { SSHBridge::Copy.parse(%w(p:a q:b .)) }
+  end
+end
+
+describe SSHBridge::Completion do
+  it "completes commands, flags and choices" do
+    SpecEnv.with_temp_home do
+      SSHBridge::Completion.candidates("sshbridge sta").should eq(%w(status))
+      SSHBridge::Completion.candidates("sshbridge status --j").should eq(%w(--json))
+      SSHBridge::Completion.candidates("sshbridge completion z").should eq(%w(zsh))
+      SSHBridge::Completion.candidates("sshbridge send ").should eq([] of String)
+    end
+  end
+
+  it "returns a script per shell" do
+    SSHBridge::Completion.script("fish").should contain("__complete")
+    expect_raises(SSHBridge::UsageError) { SSHBridge::Completion.script("tcsh") }
+  end
+end

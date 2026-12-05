@@ -174,9 +174,19 @@ module SSHBridge
           latency_ms: link.try(&.latency).try(&.total_milliseconds),
           error: link.try(&.error),
           forwards: link.try(&.forwards.map(&.to_s)) || [] of String,
+          route: route(name, peer, link),
         )
       end
       Status.new(@config.name, VERSION, @started_at, Service.sshd_state, peers, @queue.list.select(&.state.active?))
+    end
+
+    # "lan" or "tailnet" for a peer reachable now, nil otherwise.
+    private def route(name : String, peer : Peer?, link : Link?) : String?
+      if link.try(&.state.connected?)
+        peer.try(&.via_tailnet?) ? "tailnet" : "lan"
+      elsif on_lan?(name)
+        "lan"
+      end
     end
 
     private def shutdown(server : Control::Server, discovery : Discovery) : NoReturn

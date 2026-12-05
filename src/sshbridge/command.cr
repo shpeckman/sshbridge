@@ -1,0 +1,170 @@
+require "option_parser"
+require "./version"
+
+module SSHBridge
+  # :nodoc:
+  #
+  # Wrong command-line arguments: the CLI prints the command's help and exits 2.
+  class UsageError < Error
+    getter command : String?
+
+    def initialize(message : String, @command : String? = nil)
+      super(message)
+    end
+  end
+
+  # :nodoc:
+  module CLI
+    # What a positional argument or flag value holds; drives shell completion.
+    enum Arg
+      None
+      Peer
+      Target
+      LocalPath
+      RemotePath
+      Location
+      Job
+      Choice
+      Subcommand
+      Text
+    end
+
+    record Flag, short : Char?, long : String, value : String?, description : String, kind : Arg = Arg::None do
+      def label : String
+        names = (short ? "-#{short}, " : "    ") + "--#{long}"
+        value ? "#{names} #{value}" : names
+      end
+
+      def matches?(token : String) : Bool
+        token == "--#{long}" || token.starts_with?("--#{long}=") || (!short.nil? && token == "-#{short}")
+      end
+    end
+
+    HELP_FLAG = Flag.new('h', "help", nil, "Show this help")
+
+    # Parsed command line: positionals and the flags given, by long name.
+    record Invocation, args : Array(String), options : Hash(String, String) do
+      def flag?(long : String) : Bool
+        options.has_key?(long)
+      end
+
+      def value(long : String) : String?
+        options[long]?
+      end
+    end
+
+    # One subcommand. *args* gives the kind of each positional, the last one
+    # repeating. With *passthrough* = n, the first non-flag word after n
+    # positionals starts a verbatim tail (as does `--`), so remote commands
+    # keep their own flags.
+    struct Command
+      getter name : String
+      getter usage : String
+      getter summary : String
+      getter min : Int32
+      getter max : Int32?
+      getter flags : Array(Flag)
+      getter args : Array(Arg)
+      getter choices : Array(String)
+      getter examples : Array(String)
+      getter passthrough : Int32?
+      getter? hidden : Bool
+
+      def initialize(@name, @usage, @summary, @min = 0, @max = 0, *,
+                     @flags = [] of Flag, @args = [] of Arg, @choices = [] of String,
+                     @examples = [] of String, @passthrough = nil, @hidden = false,
+                     &@action : Invocation ->)
+      end
+
+      def call(invocation : Invocation) : Nil
+        @action.call(invocation)
+      end
+
+      # Returns the parsed arguments, or nil when help was asked for.
+      def parse(argv : Array(String)) : Invocation?
+        head, tail = split(argv)
+        options = {} of String => String
+        positionals = [] of String
+        help = false
+        parser = OptionParser.new do |parser|
+          parser.on("-h", "--help", HELP_FLAG.description) { help = true }
+          flags.each do |flag|
+            value = flag.value ? " #{flag.value}" : ""
+            long = "--#{flag.long}#{value}"
+            handler = ->(text : String) { options[flag.long] = text; nil }
+            if short = flag.short
+              parser.on("-#{short}#{value}", long, flag.description, &handler)
+            else
+              parser.on(long, flag.description, &handler)
+            end
+          end
+          parser.unknown_args { |before, after| positionals.concat(before).concat(after) }
+          parser.invalid_option { |option| raise UsageError.new("unknown option '#{option}'#{Format.suggest(option, flag_names)}", name) }
+          parser.missing_option { |option| raise UsageError.new("option '#{option}' needs a value", name) }
+        end
+        parser.parse(head)
+        return if help
+        positionals.concat(tail)
+        check(positionals.size)
+        Invocation.new(positionals, options)
+      end
+
+      # The kind of the positional at *index*.
+      def arg(index : Int32) : Arg
+        args[index]? || args.last? || Arg::None
+      end
+
+      # Flags this command takes, including `--help`.
+      def all_flags : Array(Flag)
+        flags + [HELP_FLAG]
+      end
+
+      def help : String
+        String.build do |io|
+          io << "Usage: sshbridge " << name
+          io << ' ' << usage unless usage.empty?
+          io << "\n\n" << summary << ".\n"
+          table = all_flags.map { |flag| {flag.label, flag.description} }
+          width = table.max_of(&.[0].size)
+          io << "\nOptions:\n"
+          table.each { |label, text| io << "  " << label.ljust(width) << "  " << text << '\n' }
+          unless choices.empty?
+            io << "\nChoices: " << choices.join(", ") << '\n'
+          end
+          unless examples.empty?
+            io << "\nExamples:\n"
+            examples.each { |example| io << "  " << example << '\n' }
+          end
+        end
+      end
+
+      private def flag_names : Array(String)
+        all_flags.map { |flag| "--#{flag.long}" }
+      end
+
+      private def check(count : Int32) : Nil
+        raise UsageError.new("missing argument", name) if count < min
+        max.try { |limit| raise UsageError.new("too many arguments", name) if count > limit }
+      end
+
+      private def split(argv : Array(String)) : {Array(String), Array(String)}
+        index = 0
+        seen = 0
+        while index < argv.size
+          token = argv[index]
+          return {argv[0...index], argv[index + 1..]} if token == "--"
+          if token.starts_with?('-') && token.size > 1
+            flag = flags.find(&.matches?(token))
+            index += 1 if flag && flag.value && !token.includes?('=')
+          else
+            limit = passthrough
+            return {argv[0...index], argv[index..]} if limit && seen >= limit
+            seen += 1
+          end
+          index += 1
+        end
+        {argv, [] of String}
+      end
+    end
+  end
+end

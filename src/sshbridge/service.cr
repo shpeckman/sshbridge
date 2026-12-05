@@ -48,10 +48,66 @@ module SSHBridge
       apply([remove_unit_step, close_firewall_step(config)].compact)
     end
 
+    START_TIMEOUT = 5.seconds
+
+    # Restarts the unit and waits until the daemon answers on its control
+    # socket; raises with the recent log when it does not come up.
     def restart : Nil
-      raise Error.new("service not installed; run: sshbridge enable") unless File.exists?(Paths.user_unit)
+      raise Error.new("service not installed; run: sshbridge enable") unless installed?
       execute(["systemctl", "--user", "restart", UNIT], false)
-      puts "Restarted #{UNIT}"
+      deadline = Time.instant + START_TIMEOUT
+      until Control.ping
+        state = state()
+        raise Error.new("#{UNIT} failed to start (#{state}).#{log_excerpt}") if state.in?("failed", "inactive")
+        raise Error.new("#{UNIT} is #{state} but the daemon is not answering after #{START_TIMEOUT.total_seconds.to_i}s.#{log_excerpt}") if Time.instant > deadline
+        sleep 200.milliseconds
+      end
+      puts "Restarted #{UNIT}; daemon is up"
+    end
+
+    def installed? : Bool
+      File.exists?(Paths.user_unit)
+    end
+
+    # The unit's `systemctl is-active` state ("active", "failed", ...).
+    def state : String
+      systemctl_user("is-active", UNIT).presence || "unknown"
+    end
+
+    # Explains why the control socket is unreachable, with the next step.
+    def daemon_down(reason : String?) : String
+      return "daemon not running: the service is not installed. Start it: sshbridge enable" unless installed?
+      state = state()
+      if state.in?("active", "activating", "reloading")
+        "daemon not reachable (#{reason}) although #{UNIT} is #{state}; it may still be starting. See: sshbridge logs"
+      else
+        "daemon not running (#{UNIT} is #{state}).#{log_excerpt}\nFix the cause, then: sshbridge restart"
+      end
+    end
+
+    # Replaces this process with journalctl showing the unit's log.
+    def logs(lines : Int32, follow : Bool) : NoReturn
+      args = ["--user", "-u", UNIT, "-n", lines.to_s, "--no-pager"]
+      args << "-f" if follow
+      Process.exec("journalctl", args)
+    end
+
+    # Returns whether the firewall allows the bridge's ports, or nil when no
+    # supported firewall is active.
+    def firewall_open?(config : Config) : Bool?
+      open_firewall_step(config).try(&.done?)
+    end
+
+    # The active firewall backend: "firewalld", "ufw" or nil.
+    def firewall : String?
+      return "firewalld" if systemctl("is-active", "firewalld.service") == "active"
+      return "ufw" if systemctl("is-active", "ufw.service") == "active"
+    end
+
+    private def log_excerpt(lines = 5) : String
+      log = capture("journalctl", ["--user", "-u", UNIT, "-n", lines.to_s, "-o", "cat", "--no-pager"])
+      return "" if log.empty?
+      "\nLast log lines:\n" + log.lines.map { |line| "  #{line}" }.join('\n') + "\nFull log: sshbridge logs"
     end
 
     def enabled? : Bool
@@ -191,11 +247,6 @@ module SSHBridge
         root: true,
         after: -> { File.delete?(Paths.firewall_stamp); nil },
       ) { false }
-    end
-
-    private def firewall : String?
-      return "firewalld" if systemctl("is-active", "firewalld.service") == "active"
-      return "ufw" if systemctl("is-active", "ufw.service") == "active"
     end
 
     private def firewalld_open?(port : String) : Bool

@@ -55,7 +55,7 @@ module SSHBridge
     end
 
     def fetch(name : String) : Peer
-      @peers[name]? || raise Error.new("'#{name}' is not paired (paired: #{names_list}). Pair first: sshbridge pair #{name}")
+      @peers[name]? || raise Error.new("'#{name}' is not paired (paired: #{names_list}).#{Format.suggest(name, @peers.keys)} Pair first: sshbridge pair #{name}")
     end
 
     def add(peer : Peer) : Nil
