@@ -240,12 +240,21 @@ refuses while another user is logged in on PEER's screen, since restarting the
 display manager would end that session, and reports success when you already
 are. Both need sudo on PEER and a terminal for its password prompt.
 
+When PEER has a KWallet, `login` asks for your password once, uses it for sudo
+and opens the wallet with it the way a password login would (KWallet's PAM
+hand-off to `ksecretd`), so apps that keep secrets there, such as `gh` and
+Chromium-based browsers, work without an unlock prompt on PEER's screen. The
+password goes to PEER over ssh and is not stored. If the wallet stays locked
+(wrong password, no terminal, a KWallet version with another hand-off), it
+prints `mainframe: KWallet is still locked; unlock it on mainframe's screen`
+and the login still succeeds.
+
 ```sh
 sshbridge reboot mainframe && sshbridge login --lock mainframe
 ```
 
-The session starts unlocked unless you pass `--lock`, and KWallet or GNOME
-Keyring stays locked because no password was typed at login. To keep the
+The session starts unlocked unless you pass `--lock`. GNOME Keyring stays
+locked, because no password was typed at login. To keep the
 peer's sshbridge daemon running at the login screen, enable it with
 `sshbridge enable --linger` on the peer.
 

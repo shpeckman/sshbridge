@@ -73,6 +73,7 @@ module SSHBridge
         args: [Arg::Subcommand]) { |inv| puts CLI.help(inv.args.first?) },
       Command.new("relay", "", "Apply a relayed clipboard or notification event from stdin", hidden: true) { CLI.relay },
       Command.new("context", "", "Print the paired peers as context for a coding agent's session", hidden: true) { CLI.context },
+      Command.new("__wallet", "KEYFILE", "Open KWallet with a PAM key (run by login on the peer)", 1, 1, hidden: true) { |inv| Machine.open_wallet(inv.args.first) },
       Command.new("__complete", "LINE", "Print completions for a command line", 1, 1, passthrough: 0, hidden: true) { |inv| puts Completion.candidates(inv.args.first).join('\n') },
     ]
 

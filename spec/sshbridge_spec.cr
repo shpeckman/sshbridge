@@ -414,6 +414,12 @@ describe SSHBridge::CLI do
     status.success?.should be_true
   end
 
+  it "derives the KWallet key as pam_kwallet5 does" do
+    key = OpenSSL::PKCS5.pbkdf2_hmac("secret", "salt".to_slice, SSHBridge::Machine::WALLET_ITERATIONS,
+      OpenSSL::Algorithm::SHA512, SSHBridge::Machine::WALLET_KEY_SIZE)
+    key.hexstring.should eq(`python3 -I -c 'import hashlib; print(hashlib.pbkdf2_hmac("sha512", b"secret", b"salt", 50000, 56).hex())'`.strip)
+  end
+
   it "returns nil for --help" do
     SSHBridge::CLI.find("status").not_nil!.parse(%w(--help)).should be_nil
   end

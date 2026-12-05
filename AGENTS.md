@@ -104,7 +104,11 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
   the display manager is unsupported or no session appears within 30 s.
   `-l` locks the screen afterwards. Ask the user before running either: they
   restart PEER or its display manager. Without a terminal sudo runs with `-n`
-  and fails unless PEER allows passwordless sudo.
+  and fails unless PEER allows passwordless sudo. When PEER has a KWallet,
+  `login` asks for the password once (for sudo and to open the wallet) and
+  prints `PEER: KWallet is still locked; unlock it on PEER's screen` to stderr
+  when it could not open it (no terminal, wrong password, KWallet change);
+  the login still succeeds.
 - `sshbridge config edit` opens an editor and asks before restarting.
 
 ## Gotchas
