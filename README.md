@@ -268,7 +268,10 @@ Turn either off with `clipboard: false` or `notifications: false`.
   is derived from both sides' keys, so a machine in the middle shows a
   different code.
 - Peer keys only log in from the peer's /24 subnet or the tailnet range
-  (100.64.0.0/10), without agent or X11 forwarding. Host keys are pinned; changed host keys are refused.
+  (100.64.0.0/10), without agent or X11 forwarding. The subnet follows the
+  peer's last seen address: the daemon rewrites the entry when it starts and
+  when a beacon shows the peer at a new address, so a beacon can move the
+  allowed /24 but a login still needs the peer's private key. Host keys are pinned; changed host keys are refused.
 - Discovery beacons only update the address of an already paired peer; the
   pinned host key still has to match.
 - Everything runs as your user; nothing listens except sshd, discovery and the

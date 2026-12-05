@@ -23,6 +23,7 @@ module SSHBridge
       beacon = Beacon.new(Random::Secure.hex(8), @config.name, Paths.username, @config.ssh_port)
       discovery = Discovery.new(@config, beacon) { |seen, address| sighted(seen, address) }
       reroute
+      Registry.reauthorize(@store.values)
       SSH.write_config(@store.values)
       sync_links
       discovery.start
@@ -113,6 +114,7 @@ module SSHBridge
         Log.info { "#{peer.name}: address #{peer.address} -> #{address}" }
         peer.address = address
         @store.save
+        Registry.reauthorize([peer])
         changed << peer unless changed.includes?(peer)
       end
       if changed.empty?

@@ -153,6 +153,10 @@ describe SSHBridge::Registry do
       File.read(SSHBridge::Paths.known_hosts).should eq("sshbridge-mainframe #{HOST_KEY}\n")
       SSHBridge::PeerStore.load.fetch("mainframe").address.should eq("192.168.0.50")
 
+      stale = keys.map { |line| line.ends_with?("sshbridge:mainframe") ? line.sub("192.168.0.*,", "") : line }
+      File.write(home / ".ssh" / "authorized_keys", stale.join { |line| "#{line}\n" })
+      SSHBridge::Registry.reauthorize([sample_peer("mainframe", "192.168.0.50")])
+      File.read_lines(home / ".ssh" / "authorized_keys").should eq(keys)
       SSHBridge::Registry.remove("mainframe")
       File.read_lines(home / ".ssh" / "authorized_keys").should eq(["ssh-ed25519 AAAA other"])
       File.read(SSHBridge::Paths.known_hosts).should be_empty

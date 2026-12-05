@@ -39,6 +39,20 @@ module SSHBridge
       "#{lan},#{Tailnet::RANGE}"
     end
 
+    # Rewrites the authorized_keys entries of *peers* whose address range
+    # changed, e.g. after a peer paired over the tailnet shows up on the LAN.
+    # Entries removed by hand stay removed.
+    def reauthorize(peers : Enumerable(Peer)) : Nil
+      lines = Files.lines(Paths.authorized_keys)
+      updated = lines.map do |line|
+        peer = peers.find { |candidate| line.ends_with?(" #{comment(candidate.name)}") }
+        peer ? authorized_entry(peer) : line
+      end
+      return if updated == lines
+      Files.write_lines(Paths.authorized_keys, updated)
+      relabel
+    end
+
     private def comment(name : String) : String
       "sshbridge:#{name}"
     end
