@@ -12,7 +12,7 @@ module SSHBridge
     def initialize
       @config = Config.load
       @store = PeerStore.load
-      @relay = Relay.new(@config.name, @config.clipboard, @config.notifications) { |message| broadcast(message) }
+      @relay = Relay.new(@config.name, @config.clipboard, @config.notifications) { |message, data| broadcast(message, data) }
       @queue = JobQueue.new(@config.max_jobs, ->connected?(String)) { |job| ended(job) }
     end
 
@@ -87,22 +87,16 @@ module SSHBridge
       {ok: true}.to_json
     end
 
-    # Sends *message* to every peer with a connected link, over its master.
-    private def broadcast(message : RelayMessage) : Nil
-      json = message.to_json
+    # Sends *message* and its *data* to every peer with a connected link, over its master.
+    private def broadcast(message : RelayMessage, data : Bytes?) : Nil
       @links.each_value do |link|
         next unless link.state.connected?
-        spawn relay_to(link.name, json)
+        name = link.name
+        spawn do
+          failure = message.deliver(name, data)
+          Log.warn { "relay to #{name} failed: #{failure}" } if failure
+        end
       end
-    end
-
-    private def relay_to(name : String, json : String) : Nil
-      args = SSH.args("-o", "BatchMode=yes", "--", name, "sshbridge", "relay")
-      error = IO::Memory.new
-      status = Process.run("ssh", args, input: IO::Memory.new(json), output: Process::Redirect::Close, error: error)
-      Log.warn { "relay to #{name} failed: #{error.to_s.strip}" } unless status.success?
-    rescue ex : IO::Error | File::NotFoundError
-      Log.warn { "relay to #{name} failed: #{ex.message}" }
     end
 
     private def sighted(beacon : Beacon, address : String) : Nil

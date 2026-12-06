@@ -57,6 +57,12 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
 - `sshbridge cp SOURCE... PEER:DIR`, `sshbridge cp PEER:PATH... DEST` —
   scp syntax for `send`/`get`; `PEER:` alone is the inbox. Arguments with a
   `/` before the first `:` are local.
+- `sshbridge clipboard push PEER` copies the files on the local clipboard to
+  `~/.cache/sshbridge/clipboard/<id>/` on PEER and puts them on PEER's
+  clipboard; `clipboard pull PEER` has PEER do that towards this machine.
+  Both block until done; push prints `N file(s) on PEER's clipboard`,
+  `the clipboard holds no files` or `the clipboard's files are already on
+  PEER`. Needs `wl-clipboard` on both machines and `clipboard: true`.
 - `sshbridge send PEER PATH... [-t DIR] [-a] [-w]`, `sshbridge get PEER PATH... [-t DIR] [-a] [-w]`
   — rsync as a daemon job; remote paths relative to the remote home, local
   paths relative to the caller's directory. Without `--wait` they print
@@ -127,7 +133,11 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
   `~/.config/sshbridge/config.yml` (`forwards`, `clipboard`, `notifications`;
   see README) and apply after `sshbridge restart`. Forwards bind 127.0.0.1.
 - Clipboard/notification relay mirrors everything while a link is connected;
-  never place secrets on the clipboard expecting them to stay local.
+  never place secrets on the clipboard expecting them to stay local. Copied
+  images (≤ 32 MiB) are relayed when `wl-clipboard` is installed on both
+  machines (`sshbridge doctor` warns when it is missing); copied files only
+  move with `sshbridge clipboard push|pull`. A peer on an older sshbridge
+  rejects image and file events; text still works.
 - `sshbridge relay`, `sshbridge context` and `sshbridge __complete` are
   internal (peers, the agent plugin's SessionStart hook and shell completion
   call them); do not invoke them.

@@ -268,6 +268,44 @@ describe SSHBridge::RelayMessage do
     copy.from.should eq("mainframe")
     copy.summary.should eq("Hi")
   end
+
+  it "stores an image's bytes in a private file" do
+    data = Bytes[137, 80, 78, 71, 0, 10, 255]
+    input = IO::Memory.new
+    input << SSHBridge::RelayMessage.new(:image, "mainframe", mime: "image/png", size: data.size.to_i64).to_json << '\n'
+    input.write(data)
+    input.rewind
+    message = SSHBridge::RelayMessage.receive(input)
+    message.kind.image?.should be_true
+    File.read(message.file).to_slice.should eq(data)
+    File.info(message.file).permissions.value.should eq(0o600)
+    File.delete(message.file)
+  end
+
+  it "rejects a truncated image" do
+    input = IO::Memory.new
+    input << SSHBridge::RelayMessage.new(:image, "mainframe", mime: "image/png", size: 10_i64).to_json << '\n' << "abc"
+    input.rewind
+    expect_raises(SSHBridge::Error, /truncated/) { SSHBridge::RelayMessage.receive(input) }
+  end
+
+  it "reads an event without a trailing newline" do
+    json = SSHBridge::RelayMessage.new(:clipboard, "mainframe", text: "hi").to_json
+    SSHBridge::RelayMessage.receive(IO::Memory.new(json)).text.should eq("hi")
+  end
+end
+
+describe SSHBridge::Clipboard do
+  it "puts only cached files on the clipboard" do
+    SSHBridge::Clipboard.receive("mainframe", ["/etc/passwd"]).should be_false
+    SSHBridge::Clipboard.receive("mainframe", [".cache/sshbridge/clipboard/../../x"]).should be_false
+  end
+
+  it "prefers PNG among image types" do
+    SSHBridge::Clipboard.image_type(["text/plain", "image/jpeg", "image/png"]).should eq("image/png")
+    SSHBridge::Clipboard.image_type(["image/jpeg"]).should eq("image/jpeg")
+    SSHBridge::Clipboard.image_type(["text/plain"]).should be_nil
+  end
 end
 
 describe SSHBridge::Job do

@@ -21,6 +21,8 @@ manages their SSH keys and connections. Peer names are lowercase hostnames.
 - `sshbridge status --json` — daemon and peers; `.peers[].route` is `lan`,
   `tailnet` or `offline`, `.peers[].error` holds the last connection error.
 - `sshbridge status --paired --json` — paired peers, works without the daemon.
+- `sshbridge clipboard push|pull PEER` — puts the files copied on this
+  machine on PEER's clipboard (push) or PEER's on this one (pull); blocks.
 - `sshbridge doctor` — one `ok`/`warn`/`FAIL` line per check with the fix;
   exit 1 when a check fails. Run it first when something does not connect.
 

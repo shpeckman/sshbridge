@@ -49,6 +49,7 @@ module SSHBridge
       yield firewall(config) if config
       yield tailnet
       yield kitty if ENV["KITTY_WINDOW_ID"]?
+      yield clipboard if config.try(&.clipboard)
       peers.each { |check| yield check }
     end
 
@@ -99,6 +100,12 @@ module SSHBridge
       else
         Check.new(:warn, "tailscale", "not running; peers are reachable on the LAN only", "tailscale up (optional)")
       end
+    end
+
+    private def clipboard : Check
+      return Check.new(:ok, "clipboard", "text, images and files") if Clipboard.available?
+      Check.new(:warn, "clipboard", "wl-clipboard is missing; only text is relayed",
+        "install wl-clipboard (pacman -S / dnf install / apt install wl-clipboard)")
     end
 
     private def kitty : Check

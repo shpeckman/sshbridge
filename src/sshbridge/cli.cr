@@ -71,6 +71,9 @@ module SSHBridge
       Command.new("version", "", "Print the version") { puts VERSION },
       Command.new("help", "[COMMAND]", "Show help for all commands or one", 0, 1,
         args: [Arg::Subcommand]) { |inv| puts CLI.help(inv.args.first?) },
+      Command.new("clipboard", "push|pull PEER", "Copy the files on the clipboard to PEER's clipboard (push) or PEER's to this one (pull)", 2, 2,
+        args: [Arg::Choice, Arg::Peer], choices: %w(push pull),
+        examples: ["sshbridge clipboard push mainframe", "sshbridge clipboard pull mainframe"]) { |inv| CLI.clipboard(inv.args[0], inv.args[1]) },
       Command.new("relay", "", "Apply a relayed clipboard or notification event from stdin", hidden: true) { CLI.relay },
       Command.new("context", "", "Print the paired peers as context for a coding agent's session", hidden: true) { CLI.context },
       Command.new("__wallet", "KEYFILE", "Open KWallet with a PAM key (run by login on the peer)", 1, 1, hidden: true) { |inv| Machine.open_wallet(inv.args.first) },
@@ -133,15 +136,24 @@ module SSHBridge
       end
     end
 
+    def clipboard(action : String, peer : String) : Nil
+      case action
+      when "push" then puts Clipboard.push(peer)
+      when "pull" then Clipboard.pull(peer)
+      else
+        raise UsageError.new("unknown action '#{action}'.#{Format.suggest(action, find("clipboard").not_nil!.choices)}", "clipboard")
+      end
+    end
+
     # Hands an event a peer's daemon sent over ssh to the local daemon.
     def relay : Nil
-      message = STDIN.gets_to_end
+      message = RelayMessage.receive(STDIN)
       begin
-        RelayMessage.from_json(message)
-      rescue ex : JSON::Error
-        raise Error.new("relay: invalid event (#{ex.message})")
+        Control.request("relay", message: message.to_json)
+      rescue ex
+        File.delete?(message.file) unless message.file.empty?
+        raise ex
       end
-      Control.request("relay", message: message)
     end
 
     def status(paired : Bool, json : Bool) : Nil

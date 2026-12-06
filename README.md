@@ -12,6 +12,8 @@ config and connections.
 - Crystal >= 1.21 to build
 - Both machines on the same LAN (UDP broadcast), or both on one
   [Tailscale](https://tailscale.com) tailnet for use away from home
+- `wl-clipboard` on Wayland to relay copied images and files (text works
+  without it)
 
 ## Install
 
@@ -87,13 +89,14 @@ tailnet address.
 | `sshbridge run [-d] PEER CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive. `-d`/`--detach` queues it as a background job (no TTY, no stdin; output in the job log) that keeps running on PEER when the connection drops. Options after CMD belong to CMD; `--` is optional |
 | `sshbridge dock [open\|run\|read\|interrupt\|close] PEER [DIR \| [-T SECONDS] CMD...]` | Shell on PEER in a kitty window docked below the current one (25% of its height), for watching an agent work; see [Docked shell](#docked-shell). Plain `dock PEER [DIR]` opens it, in DIR when given |
 | `sshbridge cp [-a] [-w] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side, exactly one side is remote, `PEER:` alone is PEER's inbox |
+| `sshbridge clipboard push\|pull PEER` | Copies the files on this machine's clipboard to PEER and puts them on PEER's clipboard (push), or the other way round (pull); waits until done |
 | `sshbridge send PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of files/directories to DIR on PEER (default: PEER's inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
 | `sshbridge get PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of remote PATHs to local DIR (default: local inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
 | `sshbridge jobs [--json]` | Lists running, queued and recent jobs with progress or outcome |
 | `sshbridge watch [ID]` | Follows a job (default: the newest active one, else the newest): progress for transfers, live output for `run -d`; exits with the job's outcome. Ctrl-C stops watching, not the job |
 | `sshbridge cancel [ID]` | Stops a queued or running job (default: the newest active one) |
 | `sshbridge logs [-f] [-n LINES]` | The service log (journalctl); `-f` follows it |
-| `sshbridge doctor` | Checks config, key, `~/.ssh/config` include, service, daemon, sshd, firewall, Tailscale and an ssh login to every peer; prints `ok`/`warn`/`FAIL` per check with the fixing command. Exits 1 when a check fails |
+| `sshbridge doctor` | Checks config, key, `~/.ssh/config` include, service, daemon, sshd, firewall, Tailscale, wl-clipboard (when the clipboard relay is on) and an ssh login to every peer; prints `ok`/`warn`/`FAIL` per check with the fixing command. Exits 1 when a check fails |
 | `sshbridge config [show\|check\|edit\|path]` | `show` (default) prints the effective config, `check` validates it, `edit` opens `$VISUAL`/`$EDITOR`, re-opens it while invalid and offers a restart, `path` prints its location |
 | `sshbridge completion bash\|zsh\|fish` | Prints the shell completion script (see Shell completion) |
 | `sshbridge daemon` | Runs the daemon in the foreground |
@@ -340,6 +343,17 @@ the other's clipboard, and desktop notifications show up on the other machine
 labelled with the sending machine's name. Both need a KDE Plasma session
 (Klipper and the session D-Bus). Clipboard text over 512 KiB is not relayed.
 Turn either off with `clipboard: false` or `notifications: false`.
+
+With `wl-clipboard` installed on both machines, copied images (up to 32 MiB,
+PNG when offered) are relayed too. Copied files (a `text/uri-list`, as
+Dolphin copies them) are not sent on every copy; `sshbridge clipboard push
+PEER` copies them to `~/.cache/sshbridge/clipboard/<id>/` on PEER as a
+background job and then puts them on PEER's clipboard, so a paste in Dolphin
+there pastes real files. `sshbridge clipboard pull PEER` does the same in the
+other direction. A file set already pushed is not copied again until a file
+changes. The receiving machine keeps the newest 3 sets in its cache.
+[peerinput](https://github.com/shpeckman/peerinput) runs push and pull on
+every input switch. A cut in the file manager is copied, not moved.
 
 ## Files
 
