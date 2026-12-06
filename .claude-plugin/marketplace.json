@@ -4,7 +4,7 @@
   "plugins": [
     {
       "name": "sshbridge",
-      "source": "./agent",
+      "source": "./plugin",
       "description": "Use the user's paired sshbridge machines: run commands, copy files, check status"
     },
     {

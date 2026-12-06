@@ -6,7 +6,7 @@
   "hooks": [
     {
       "event": "SessionStart",
-      "command": "command -v sshbridge >/dev/null 2>&1 && sshbridge context 2>/dev/null; exit 0",
+      "command": "command -v sshbridge >/dev/null 2>&1 && sshbridge context --json 2>/dev/null; exit 0",
       "timeout": 5
     }
   ],

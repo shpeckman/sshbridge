@@ -109,7 +109,8 @@ module SSHBridge
       Command.new("peers", "[--json]", "List paired peers (same as: status --paired)",
         flags: [JSON_]) { |inv| CLI.status(true, inv.flag?("json")) },
       Command.new("relay", "", "Apply a relayed clipboard or notification event from stdin") { CLI.relay },
-      Command.new("context", "", "Print the paired peers as context for a coding agent's session") { CLI.context },
+      Command.new("context", "[--json]", "Print the paired peers as context for a coding agent's session",
+        flags: [Flag.new(nil, "json", nil, "Print it as SessionStart hook JSON (additionalContext)")]) { |inv| CLI.context(inv.flag?("json")) },
       Command.new("input-sink", "", "Replay input a peer sends over ssh through local virtual devices") { Input::Sink.run },
       Command.new("__wallet", "KEYFILE", "Open KWallet with a PAM key (run by login on the peer)", 1, 1) { |inv| Machine.open_wallet(inv.args.first) },
       Command.new("__update", "[-f]", "Update this machine only, reading the sudo password from stdin (run by a peer over ssh)",
@@ -676,27 +677,39 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
     # Prints one line per paired peer for an agent's SessionStart hook, with
     # the peer's sshbridge version when it differs, plus a line when a newer
     # release exists; prints nothing otherwise so the hook adds no noise.
-    def context : Nil
-      peers = PeerStore.load.values
-      unless peers.empty?
-        live = begin
-          Control.status.peers.to_h { |peer| {peer.name, peer} }
-        rescue Error
-          {} of String => PeerStatus
-        end
-        now = Time.utc
-        puts "sshbridge peers paired with this machine (use the sshbridge skill to run commands or copy files there):"
-        peers.each do |peer|
-          state = live[peer.name]?
-          line = "- #{peer.name}: #{peer.user}@#{peer.address}, #{state ? route(state, now) : "daemon not running"}"
-          version = state.try(&.version)
-          line += ", runs sshbridge #{version} (this machine #{VERSION})" if version && version != VERSION
-          puts line
-        end
+    def context(json : Bool = false) : Nil
+      text = context_text
+      return if text.empty?
+      if json
+        puts({hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: text}}.to_json)
+      else
+        puts text
       end
-      if latest = Update.available
-        puts "sshbridge #{VERSION} is installed; #{latest} is available. Tell the user to run: sshbridge update"
-      end
+    end
+
+    private def context_text : String
+      String.build do |io|
+        peers = PeerStore.load.values
+        unless peers.empty?
+          live = begin
+            Control.status.peers.to_h { |peer| {peer.name, peer} }
+          rescue Error
+            {} of String => PeerStatus
+          end
+          now = Time.utc
+          io << "sshbridge peers paired with this machine (use the sshbridge skill to run commands or copy files there):\n"
+          peers.each do |peer|
+            state = live[peer.name]?
+            io << "- #{peer.name}: #{peer.user}@#{peer.address}, #{state ? route(state, now) : "daemon not running"}"
+            version = state.try(&.version)
+            io << ", runs sshbridge #{version} (this machine #{VERSION})" if version && version != VERSION
+            io << '\n'
+          end
+        end
+        if latest = Update.available
+          io << "sshbridge #{VERSION} is installed; #{latest} is available. Tell the user to run: sshbridge update\n"
+        end
+      end.chomp
     end
 
     private def route(peer : PeerStatus, now : Time) : String

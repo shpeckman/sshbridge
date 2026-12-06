@@ -33,9 +33,10 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
 
 ## Agent plugin
 
-`agent/` is a Claude Code and Kimi Code CLI plugin: skill `sshbridge`
-(`agent/skills/sshbridge/SKILL.md`) and a SessionStart hook running
-`sshbridge context`, which prints one line per paired peer
+`plugin/` is a Claude Code and Kimi Code CLI plugin: skill `sshbridge`
+(`plugin/skills/sshbridge/SKILL.md`) and a SessionStart hook running
+`sshbridge context` (Kimi: `sshbridge context --json`, the same text as
+`{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":...}}`), which prints one line per paired peer
 (`- NAME: USER@ADDRESS, ROUTE`, plus `, runs sshbridge X (this machine Y)` when
 the peer's LAN beacon reports another version) or nothing, and
 `sshbridge X is installed; Y is available. Tell the user to run: sshbridge update`
@@ -43,16 +44,19 @@ when the daemon's daily check of the checkout's remote tags found a newer
 release (stored in `~/.local/state/sshbridge/latest`). The update needs sudo
 here and on the peers; the user types the passwords in dialogs, so ask before running it. Claude Code installs it from the
 repository marketplace (`.claude-plugin/marketplace.json`, plugin
-`sshbridge@sshbridge`); Kimi Code with `/plugins install <clone>/agent`.
-`tools/install-plugin.sh` installs or updates the Claude Code plugin from
-GitHub non-interactively and sets `"autoUpdate": true` on the `sshbridge`
-marketplace in `~/.claude/settings.json` (needs python3; exit 2 on
-arguments); restart sessions afterwards. With auto-update on, Claude Code
+`sshbridge@sshbridge`). `plugin/install.sh` installs or updates it
+non-interactively for each of Claude Code and Kimi Code that is installed
+(needs python3; exit 2 on arguments, exit 1 when neither is found). Claude
+Code: from GitHub, with `"autoUpdate": true` on the `sshbridge` marketplace in
+`~/.claude/settings.json`; restart sessions afterwards. Kimi Code: copies
+`plugin/` to `${KIMI_CODE_HOME:-~/.kimi-code}/plugins/managed/sshbridge` and
+registers it in `plugins/installed.json`; `/plugins reload` in open sessions,
+rerun after `git pull` to update. With auto-update on, Claude Code
 updates both plugins in the background and loads them on the next launch or
 `/reload-plugins`; it never updates the `sshbridge` binary.
 The marketplace also lists `peerbox@sshbridge` (source: GitHub
 `shpeckman/peerbox`), which depends on `sshbridge@sshbridge`. Do not add a
-local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
+local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
 
 ## Commands an agent can use non-interactively
 

@@ -147,7 +147,7 @@ interrupted).
 
 ## Coding agents
 
-The `agent/` directory is a plugin for Claude Code and Kimi Code CLI. It adds
+The `plugin/` directory is a plugin for Claude Code and Kimi Code CLI. It adds
 an `sshbridge` skill, so the agent runs commands and copies files on your
 paired machines when you mention them. It also adds a SessionStart hook that
 lists the paired peers and their route at the start of every session. The hook
@@ -160,14 +160,15 @@ Claude Code:
 /plugin install sshbridge@sshbridge
 ```
 
-From a shell, `tools/install-plugin.sh` installs the plugin, or updates it to
-the newest commit on GitHub, and turns on auto-update for the marketplace;
-restart Claude Code afterwards. Claude Code auto-updates third-party
+From a shell, `plugin/install.sh` installs the plugin, or updates it, for
+each of Claude Code and Kimi Code CLI that is installed. Claude Code gets the
+newest commit on GitHub with auto-update turned on for the marketplace;
+restart its sessions afterwards. Claude Code auto-updates third-party
 marketplaces only when asked: after a `/plugin marketplace add`, turn it on
 under `/plugin` → Marketplaces, or set `"autoUpdate": true` on the `sshbridge`
 entry of `extraKnownMarketplaces` in `~/.claude/settings.json`. Plugin updates
 do not touch the `sshbridge` binary; see `sshbridge update`. To try a local
-clone, run `claude --plugin-dir /path/to/sshbridge/agent` for one session;
+clone, run `claude --plugin-dir /path/to/sshbridge/plugin` for one session;
 adding a clone as a marketplace pins its path in your settings.
 
 The marketplace also publishes [peerbox](https://github.com/shpeckman/peerbox),
@@ -177,14 +178,14 @@ an inbox shared by Claude Code sessions on your paired machines:
 /plugin install peerbox@sshbridge
 ```
 
-Kimi Code CLI, from a clone:
-
-```
-/plugins install /path/to/sshbridge/agent
-```
+Kimi Code CLI, from a clone: run `plugin/install.sh`, then `/plugins reload`
+in open sessions. It copies `plugin/` to
+`~/.kimi-code/plugins/managed/sshbridge` (`$KIMI_CODE_HOME` when set) and
+registers it. Kimi has no marketplace; after `git pull`, rerun it to update.
 
 The agent never pairs, enables or opens interactive shells; those stay with
-you. `sshbridge context` prints the text the hook injects: one line per paired
+you. `sshbridge context` prints the text the hook injects (`--json` wraps it
+in the SessionStart hook JSON Kimi needs): one line per paired
 peer, noting a peer whose sshbridge version differs, and a line asking you to
 run `sshbridge update` when a newer release exists. The daemon looks up the
 newest `vX.Y.Z` tag on the checkout's remote at start and once a day; LAN
