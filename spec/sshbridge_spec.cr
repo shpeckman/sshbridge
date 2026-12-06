@@ -524,16 +524,30 @@ describe SSHBridge::Copy do
   end
 end
 
+module SSHBridge::Completion
+  def self.words(line : String) : Array(String)
+    candidates(line).map(&.word)
+  end
+end
+
 describe SSHBridge::Completion do
   it "completes commands, flags and choices" do
     SpecEnv.with_temp_home do
-      SSHBridge::Completion.candidates("sshbridge sta").should eq(%w(status))
-      SSHBridge::Completion.candidates("sshbridge status --j").should eq(%w(--json))
-      SSHBridge::Completion.candidates("sshbridge completion z").should eq(%w(zsh))
-      SSHBridge::Completion.candidates("sshbridge send ").should eq([] of String)
-      SSHBridge::Completion.candidates("sshbridge input switch l").should eq(%w(local))
-      SSHBridge::Completion.candidates("sshbridge dock r").should eq(%w(run read))
-      SSHBridge::Completion.candidates("sshbridge config ").should eq(%w(show check edit path))
+      SSHBridge::Completion.words("sshbridge sta").should eq(%w(status))
+      SSHBridge::Completion.words("sshbridge status --j").should eq(%w(--json))
+      SSHBridge::Completion.words("sshbridge completion z").should eq(%w(zsh))
+      SSHBridge::Completion.words("sshbridge send ").should eq([] of String)
+      SSHBridge::Completion.words("sshbridge input switch l").should eq(%w(local))
+      SSHBridge::Completion.words("sshbridge dock r").should eq(%w(run read))
+      SSHBridge::Completion.words("sshbridge config ").should eq(%w(show check edit path))
+    end
+  end
+
+  it "describes candidates after a tab" do
+    SpecEnv.with_temp_home do
+      SSHBridge::Completion.candidates("sshbridge sta").map(&.to_s).should eq(["status\tShow daemon and peer status"])
+      SSHBridge::Completion.candidates("sshbridge share a").first.description.should eq("[-n NAME] [-m] DIR PEER...")
+      SSHBridge::Completion.candidates("sshbridge input switch l").first.description.should eq("this machine")
     end
   end
 

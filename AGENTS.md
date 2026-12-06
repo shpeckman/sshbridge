@@ -6,7 +6,7 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
 
 ## Install / invoke
 
-- Build and install: `make install` (sudo for `/usr/local/bin/sshbridge`).
+- Build and install: `make install` (sudo for `/usr/local/bin/sshbridge` and the bash, zsh and fish completions under `/usr/local/share`).
 - Set up: `sshbridge enable [--linger] [--input]` writes and starts the systemd user
   service, enables sshd and opens firewall ports. With `--input` or an
   `input:` section in the config it also installs a udev rule for

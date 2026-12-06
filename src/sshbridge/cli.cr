@@ -190,13 +190,12 @@ module SSHBridge
       end
     end
 
-    STATUS_TIMEOUT = 250.milliseconds
-    ROUTE_TINTS    = {"lan" => :green, "tailnet" => :cyan}
+    ROUTE_TINTS = {"lan" => :green, "tailnet" => :cyan}
 
     # Status icons after the version: update available, daemon down, peers by
     # route and active jobs.
     private def indicators : String
-      status = Control.status?(STATUS_TIMEOUT)
+      status = Control.status?
       String.build do |io|
         Update.available.try { io << ' ' << Format.tint("↑", :yellow, true) }
         unless status
@@ -205,8 +204,7 @@ module SSHBridge
         end
         io << ' '
         status.peers.select(&.paired).each do |peer|
-          route = peer.route || (peer.online ? "lan" : "offline")
-          icon = ROUTE_TINTS[route]?.try { |tint| Format.tint("●", tint, true) } || Format.tint("○", :dark_gray, true)
+          icon = ROUTE_TINTS[peer.reach]?.try { |tint| Format.tint("●", tint, true) } || Format.tint("○", :dark_gray, true)
           io << ' ' << icon << ' ' << Format.dim(peer.name, true)
         end
         active = status.jobs.count(&.state.active?)

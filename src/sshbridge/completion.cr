@@ -3,12 +3,22 @@ module SSHBridge
   #
   # Shell completion. The scripts are thin: each shell passes the command line
   # up to the cursor to `sshbridge __complete`, which prints one candidate per
-  # line. A first line of `FILES` asks the shell to add local file names.
+  # line, optionally followed by a tab and a description. A first line of
+  # `FILES` asks the shell to add local file names.
   module Completion
     extend self
 
-    FILES          = ":files"
     REMOTE_TIMEOUT = 3
+
+    # A completion word and what it stands for.
+    record Candidate, word : String, description : String? = nil do
+      def to_s(io : IO) : Nil
+        io << word
+        description.presence.try { |text| io << '\t' << text }
+      end
+    end
+
+    FILES = Candidate.new(":files")
 
     BASH = <<-'BASH'
       _sshbridge() {
@@ -21,6 +31,7 @@ module SSHBridge
           compopt -o filenames 2>/dev/null
           COMPREPLY=($(compgen -f -- "$cur"))
         fi
+        out=("${out[@]%%$'\t'*}")
         # bash splits words at ':'; drop the part before the cursor word.
         local word="${line##*[[:space:]]}"
         local strip="${word:0:${#word}-${#cur}}"
@@ -35,7 +46,7 @@ module SSHBridge
     ZSH = <<-'ZSH'
       #compdef sshbridge
       _sshbridge() {
-        local line="${(j: :)words[1,CURRENT]}"
+        local line="${(j: :)words[1,CURRENT]}" entry word colon='\:'
         local -a out cont plain
         out=("${(@f)$(sshbridge __complete "$line" 2>/dev/null)}")
         out=(${out:#})
@@ -43,13 +54,21 @@ module SSHBridge
           shift out
           _files
         fi
-        cont=(${(M)out:#*[:/]})
-        plain=(${out:#*[:/]})
-        (( $#plain )) && compadd -- $plain
-        (( $#cont )) && compadd -S '' -- $cont
+        # "word<TAB>text" becomes _describe's "word:text", colons in word escaped.
+        for entry in $out; do
+          word="${entry%%$'\t'*}"
+          entry="${word//:/$colon}${${entry:${#word}}/$'\t'/:}"
+          if [[ "$word" == *[:/] ]]; then cont+=("$entry"); else plain+=("$entry"); fi
+        done
+        (( $#plain )) && _describe -t values value plain
+        (( $#cont )) && _describe -t values value cont -S ''
         return 0
       }
-      compdef _sshbridge sshbridge
+      if [[ "$funcstack[1]" == _sshbridge ]]; then
+        _sshbridge "$@"
+      else
+        compdef _sshbridge sshbridge
+      fi
       ZSH
 
     FISH = <<-'FISH'
@@ -72,16 +91,16 @@ module SSHBridge
 
     # Returns the candidates for the last word of *line*, a command line that
     # starts with the program name.
-    def candidates(line : String) : Array(String)
+    def candidates(line : String) : Array(Candidate)
       words = line.split(/\s+/, remove_empty: true)
       words << "" if line.empty? || line[-1].whitespace?
       words.shift if words.size > 1
       current = words.pop
-      return filter(CLI.visible.map(&.name) + peer_names, current) if words.empty?
-      command = CLI.find(words.first) || return [] of String
+      return filter(commands + peers, current) if words.empty?
+      command = CLI.find(words.first) || return [] of Candidate
       before = words[1..]
       if current.starts_with?('-') && !past_passthrough?(command, before)
-        return filter(command.all_flags.map { |flag| "--#{flag.long}" }, current)
+        return filter(command.all_flags.map { |flag| Candidate.new("--#{flag.long}", flag.description) }, current)
       end
       if (previous = before.last?) && (flag = command.flags.find(&.matches?(previous))) && flag.value
         return complete(flag.kind, command, positionals(command, before[0...-1]), current)
@@ -92,56 +111,65 @@ module SSHBridge
         complete(action.arg(args.size - 1), command, args[1..], current)
       elsif args.empty?
         fallback = command.find_action(command.default).try { |action| complete(action.arg(0), command, args, current) }
-        filter(command.choices, current) + (fallback || [] of String)
+        filter(choices(command), current) + (fallback || [] of Candidate)
       else
-        command.find_action(command.default).try { |action| complete(action.arg(args.size), command, args, current) } || [] of String
+        command.find_action(command.default).try { |action| complete(action.arg(args.size), command, args, current) } || [] of Candidate
       end
     end
 
-    private def complete(kind : CLI::Arg, command : CLI::Command, positionals : Array(String), current : String) : Array(String)
+    private def complete(kind : CLI::Arg, command : CLI::Command, positionals : Array(String), current : String) : Array(Candidate)
       case kind
-      in .peer?, .target?   then filter(peer_names, current)
-      in .job?              then filter(job_ids, current)
-      in .choice?           then filter(command.choices, current)
-      in .share?            then filter(share_names, current)
-      in .machine?          then filter(peer_names + ["local"], current)
-      in .subcommand?       then filter(CLI.visible.map(&.name), current)
+      in .peer?, .target?   then filter(peers, current)
+      in .job?              then filter(jobs, current)
+      in .choice?           then filter(choices(command), current)
+      in .share?            then filter(shares, current)
+      in .machine?          then filter(peers + [Candidate.new("local", "this machine")], current)
+      in .subcommand?       then filter(commands, current)
       in .local_path?       then [FILES]
-      in .remote_path?      then positionals.first?.try { |peer| remote(peer, current) } || [] of String
+      in .remote_path?      then positionals.first?.try { |peer| remote(peer, current) } || [] of Candidate
       in .location?         then location(current)
-      in .none?, .text?     then [] of String
+      in .none?, .text?     then [] of Candidate
       end
     end
 
     # `cp` arguments: a `PEER:path` completes remotely, anything else offers
     # local files plus `PEER:` prefixes.
-    private def location(current : String) : Array(String)
+    private def location(current : String) : Array(Candidate)
       if target = Copy.remote(current)
         peer, path = target
-        return remote(peer, path).map { |entry| "#{peer}:#{entry}" } if PeerStore.load[peer]?
+        return remote(peer, path).map { |entry| Candidate.new("#{peer}:#{entry.word}") } if PeerStore.load[peer]?
       end
-      [FILES] + filter(peer_names.map { |name| "#{name}:" }, current)
+      [FILES] + filter(peers.map { |peer| peer.copy_with(word: "#{peer.word}:") }, current)
     end
 
     # Lists *peer*'s directory entries matching *partial* over ssh.
-    private def remote(peer : String, partial : String) : Array(String)
-      return [] of String unless PeerStore.load[peer]?
+    private def remote(peer : String, partial : String) : Array(Candidate)
+      return [] of Candidate unless PeerStore.load[peer]?
       cut = partial.rindex('/')
       directory = cut ? partial[0..cut] : ""
       output = IO::Memory.new
       args = SSH.args("-o", "BatchMode=yes", "-o", "ConnectTimeout=#{REMOTE_TIMEOUT}", "--", peer,
         "command ls -1Ap -- #{quote(directory.presence || ".")}")
       status = Process.run("ssh", args, input: :close, output: output, error: :close)
-      return [] of String unless status.success?
-      filter(output.to_s.lines.map { |entry| directory + entry }, partial)
+      return [] of Candidate unless status.success?
+      filter(output.to_s.lines.map { |entry| Candidate.new(directory + entry) }, partial)
     rescue File::Error | IO::Error
-      [] of String
+      [] of Candidate
     end
 
-    private def share_names : Array(String)
-      ShareStore.load.shares.keys
+    private def commands : Array(Candidate)
+      CLI.visible.map { |command| Candidate.new(command.name, command.summary) }
+    end
+
+    # A command's choices, described by their action's usage when they have one.
+    private def choices(command : CLI::Command) : Array(Candidate)
+      command.choices.map { |choice| Candidate.new(choice, command.find_action(choice).try(&.usage)) }
+    end
+
+    private def shares : Array(Candidate)
+      ShareStore.load.shares.values.map { |share| Candidate.new(share.name, share.path) }
     rescue Error | File::Error | IO::Error
-      [] of String
+      [] of Candidate
     end
 
     private def positionals(command : CLI::Command, words : Array(String)) : Array(String)
@@ -165,20 +193,27 @@ module SSHBridge
       positionals(command, words).size > limit
     end
 
-    private def peer_names : Array(String)
-      PeerStore.load.peers.keys
+    # Paired peers, described by the route the daemon reports.
+    private def peers : Array(Candidate)
+      routes = Control.status?.try(&.peers.to_h { |peer| {peer.name, peer.reach} }) || {} of String => String
+      PeerStore.load.peers.keys.map do |name|
+        Candidate.new(name, routes[name]?.try { |route| "peer, #{route}" } || "peer")
+      end
     rescue Error
-      [] of String
+      [] of Candidate
     end
 
-    private def job_ids : Array(String)
-      Array(Job).from_json(Control.request("jobs")).sort_by(&.id).reverse!.map(&.id.to_s)
-    rescue Error | JSON::ParseException
-      [] of String
+    private def jobs : Array(Candidate)
+      reply = Control.request?("jobs") || return [] of Candidate
+      Array(Job).from_json(reply).sort_by(&.id).reverse!.map do |job|
+        Candidate.new(job.id.to_s, "#{job.state.to_s.downcase}: #{job.label}")
+      end
+    rescue JSON::ParseException
+      [] of Candidate
     end
 
-    private def filter(candidates : Array(String), prefix : String) : Array(String)
-      candidates.select(&.starts_with?(prefix))
+    private def filter(candidates : Array(Candidate), prefix : String) : Array(Candidate)
+      candidates.select(&.word.starts_with?(prefix))
     end
 
     private def quote(text : String) : String

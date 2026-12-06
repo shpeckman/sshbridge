@@ -22,6 +22,11 @@ module SSHBridge
 
     def initialize(@name, @paired, @address, @last_seen, @online, @state, @since, @latency_ms, @error, @forwards = [] of String, @route = nil, @version = nil)
     end
+
+    # The route in use, `lan` for daemons that report none while online, else `offline`.
+    def reach : String
+      route || (online ? "lan" : "offline")
+    end
   end
 
   # :nodoc:
@@ -71,15 +76,25 @@ module SSHBridge
       Status.from_json(request("status"))
     end
 
-    # Returns the daemon's status, or nil when it does not answer within *timeout*.
-    def status?(timeout : Time::Span) : Status?
-      reply = UNIXSocket.open(Paths.control_socket.to_s) do |socket|
+    # How long interactive helpers (help, completion) wait for the daemon.
+    QUICK = 250.milliseconds
+
+    # Returns the daemon's reply to *command*, or nil when it does not answer
+    # within *timeout*.
+    def request?(command : String, timeout : Time::Span = QUICK) : String?
+      UNIXSocket.open(Paths.control_socket.to_s) do |socket|
         socket.read_timeout = timeout
-        socket.puts({cmd: "status"}.to_json)
+        socket.puts({cmd: command}.to_json)
         socket.gets
       end
-      reply.try { |text| Status.from_json(text) }
-    rescue Socket::Error | IO::Error | JSON::ParseException
+    rescue Socket::Error | IO::Error
+      nil
+    end
+
+    # Returns the daemon's status, or nil when it does not answer within *timeout*.
+    def status?(timeout : Time::Span = QUICK) : Status?
+      request?("status", timeout).try { |text| Status.from_json(text) }
+    rescue JSON::ParseException
       nil
     end
 

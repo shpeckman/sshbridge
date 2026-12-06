@@ -22,7 +22,7 @@ touchpad with its peers (see Input sharing).
 ## Install
 
 ```sh
-make install          # builds and installs /usr/local/bin/sshbridge (sudo)
+make install          # builds and installs /usr/local/bin/sshbridge and shell completions (sudo)
 sshbridge enable      # sets up this machine
 ```
 
@@ -192,8 +192,16 @@ beacons carry each daemon's version.
 
 ## Shell completion
 
-Completes commands, options, peer names, job ids, local paths and remote
-paths (over ssh, 3 s timeout). Load it once per shell:
+Completes commands, options, peer names, job ids, share names, local paths
+and remote paths (over ssh, 3 s timeout). fish and zsh show a description
+next to each candidate: the command's summary, a peer's route (`peer, lan`),
+an action's arguments, a job's state and label, a share's path.
+
+`make install` puts the scripts where the shells load them on their own
+(`$(PREFIX)/share/bash-completion/completions/sshbridge`,
+`$(PREFIX)/share/zsh/site-functions/_sshbridge`,
+`$(PREFIX)/share/fish/vendor_completions.d/sshbridge.fish`). Without those
+directories on the shell's search path, load it once per shell:
 
 ```sh
 # bash: ~/.bashrc
