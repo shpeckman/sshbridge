@@ -120,6 +120,12 @@ module SSHBridge
       if tool = Input::Setup.conflict
         return Check.new(:warn, "input", "#{tool} is running and grabs the same devices", "stop #{tool}")
       end
+      unless config.edges.empty?
+        if problem = Input::Edge.problem
+          return Check.new(:warn, "input", "screen edges do not work: #{problem}", "switch with the hotkey #{config.hotkey}")
+        end
+        return Check.new(:ok, "input", "hotkey #{config.hotkey}, screen edges #{config.edges.join(", ") { |peer, side| "#{peer} #{side.to_s.downcase}" }}")
+      end
       Check.new(:ok, "input", "hotkey #{config.hotkey}")
     end
 

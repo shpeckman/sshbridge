@@ -411,6 +411,7 @@ input:
   targets: [mainframe]     # peers in the cycle, default: every paired peer
   devices: [Touchpad]      # name substrings, default: every keyboard, mouse and touchpad
   scale: {mainframe: 1.5}  # pointer speed factor per peer, > 0
+  edges: {mainframe: left} # switch by moving the pointer across this side
 ```
 
 Hotkey keys are physical US-layout keys: a–z, 0–9, f1–f12, space, tab,
@@ -420,6 +421,19 @@ insert, delete, home, end, pageup, pagedown, up, down, left, right. `scale`
 defaults to the peer's screen width divided by this machine's (logical
 pixels, all monitors side by side). Devices plugged in later are picked up
 within 2 s; touchscreens and tablets are never captured.
+
+`edges` places peers beside this machine's desktop (`left`, `right`, `top`
+or `bottom`, one peer per side): moving the pointer across that side of the
+desktop sends input to the peer, with the cursor entering at the opposite
+side of the peer's desktop at the same relative position, and moving it
+back across that side of the peer's desktop returns input here. The hotkey
+keeps working. Screen edges need a Wayland desktop with wlr-layer-shell
+(KDE Plasma, or a wlroots compositor such as Sway or Hyprland) on both
+machines; GNOME is not supported. Each side gets a transparent strip one
+pixel wide on the monitors touching it; `sshbridge doctor` warns when the
+desktop lacks support and the daemon log says `screen edges off: REASON`.
+While a mouse button is held the pointer does not cross, so drags stay on
+their machine.
 
 A switch waits until every key, button and finger is up (at most 1 s, then
 held keys are released on the side losing input). While a peer has input,
@@ -431,7 +445,7 @@ with the connection. Both machines need the same sshbridge version.
 
 `sshbridge input switch` waits until the peer's connection is ready and
 prints `input goes to NAME`; `sshbridge input --json` prints `active`,
-`pending`, `hotkey`, `targets`, `devices` and `links`.
+`pending`, `hotkey`, `targets`, `edges`, `devices` and `links`.
 
 Coming from the separate peerinput tool: on each machine run
 `peerinput disable` and `sudo rm /usr/local/bin/peerinput`, move its
