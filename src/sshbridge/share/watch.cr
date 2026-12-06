@@ -30,6 +30,9 @@ module SSHBridge
       fd = LibInotify.inotify_init1(NONBLOCK | CLOEXEC)
       raise RuntimeError.from_errno("inotify_init1") if fd < 0
       @io = IO::FileDescriptor.new(fd)
+      # Crystal makes descriptors of unknown type (inotify) blocking; a
+      # blocking read would stall the whole daemon, input sharing included.
+      IO::FileDescriptor.set_blocking(fd, false)
     end
 
     def start : Nil

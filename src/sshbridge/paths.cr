@@ -119,10 +119,15 @@ module SSHBridge
     extend self
 
     # Replaces *path* atomically with *content*, creating its directory.
+    # The content reaches the disk before the rename, so a crash leaves the
+    # old or the new file, never an empty one.
     def write(path : Path, content : String, mode : Int32 = 0o600) : Nil
       Dir.mkdir_p(path.parent, 0o700)
       temp = Path["#{path}.tmp"]
-      File.write(temp, content, perm: mode)
+      File.open(temp, "w", perm: mode) do |file|
+        file.print(content)
+        file.fsync
+      end
       File.chmod(temp, mode)
       File.rename(temp, path)
     end
