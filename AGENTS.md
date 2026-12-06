@@ -21,6 +21,11 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
   asked on the peer over `ssh -t`, or without a TTY in a dialog here); prints
   `PEER: not reached; ...` or `PEER: sshbridge X is up to date` per peer, exit
   1 when a peer failed. A peer on 0.1.15 or older without a TTY: `ssh -t PEER sshbridge update`.
+  `--plugins` (`-p`) also runs `plugin/install.sh` here and on each reached
+  peer (Claude Code plugins from the `sshbridge` marketplace, peerbox
+  included, and the Kimi Code plugin); prints `Plugins updated (...)` and
+  `PEER: plugins updated (...)` or `PEER: plugins skipped: ...`, exit 1 when
+  one failed. Restart agent sessions or `/reload-plugins` afterwards.
 - Restart after config changes: `sshbridge restart`. `restart` and `update`
   refuse while background jobs are active; pass `--force` to interrupt them.
   `restart` exits 1 with log lines if the daemon does not answer within 5 s.
@@ -211,7 +216,7 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
   overwritten files go to `.sshbridge-trash/<time>/` in the share (kept 30
   days). Shares may not overlap. Out of inotify watches: daemon log says
   `raise fs.inotify.max_user_watches`.
-- `sshbridge relay`, `sshbridge context`, `sshbridge input-sink`, `sshbridge __share`, `sshbridge __update`, `sshbridge __wallet` and `sshbridge __complete` are
+- `sshbridge relay`, `sshbridge context`, `sshbridge input-sink`, `sshbridge __share`, `sshbridge __update`, `sshbridge __plugins`, `sshbridge __wallet` and `sshbridge __complete` are
   internal (peers, the agent plugin's SessionStart hook and shell completion
   call them); do not invoke them.
 - A peer named like a command (`status`, `logs`, ...) cannot use the

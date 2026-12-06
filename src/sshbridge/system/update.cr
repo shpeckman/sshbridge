@@ -26,22 +26,44 @@ module SSHBridge
       latest
     end
 
-    # Updates each paired peer that does not run *version*. With a terminal
+    # Installer for the Claude Code and Kimi Code plugins in the checkout.
+    INSTALLER = SOURCE / "plugin" / "install.sh"
+
+    # Exit status of the installer when neither agent is installed.
+    NO_AGENT = 3
+
+    # Updates each paired peer that does not run *version*, and with
+    # *plugins* the agent plugins on every reached peer. With a terminal
     # sudo asks on the peer; without one the password comes from a dialog
     # here. Returns false when a peer could not be updated.
-    def peers(version : String, force : Bool) : Bool
+    def peers(version : String, force : Bool, plugins : Bool = false) : Bool
       PeerStore.load.peers.keys.reduce(true) do |ok, peer|
-        update_peer(peer, version, force) && ok
+        reached = update_peer(peer, version, force)
+        (!plugins || !reached || peer_plugins(peer)) && ok
       rescue ex : Error
         STDERR.puts "sshbridge: #{peer}: #{ex.message}"
         false
       end
     end
 
+    # Installs or updates the agent plugins here; returns what it did
+    # ("updated (Claude Code, Kimi Code)").
+    def plugins : String
+      raise Error.new("#{INSTALLER} not found; update the checkout: sshbridge update") unless File.exists?(INSTALLER)
+      output = IO::Memory.new
+      status = Process.run(INSTALLER.to_s, output: output, error: output)
+      lines = output.to_s.lines.map(&.strip).reject(&.empty?)
+      return "skipped: neither Claude Code nor Kimi Code is installed" if status.exit_code == NO_AGENT
+      raise Error.new("plugins failed: #{lines.last? || "exit #{status.exit_code}"}") unless status.success?
+      agents = {"Claude Code", "Kimi Code"}.select { |agent| lines.any?(&.starts_with?("#{agent}:")) }
+      "updated (#{agents.join(", ")})"
+    end
+
+    # Returns false when *peer* is not reached, true once it runs *version*.
     private def update_peer(peer : String, version : String, force : Bool) : Bool
       unless running = peer_version(peer)
         puts "#{peer}: not reached; update it later with: ssh -t #{peer} sshbridge update"
-        return true
+        return false
       end
       return true.tap { puts "#{peer}: sshbridge #{running} is up to date" } if running == version
       puts "Updating #{peer} (sshbridge #{running})"
@@ -57,6 +79,22 @@ module SSHBridge
       end
       raise Error.new("update failed (exit #{status})") unless status == 0
       true
+    end
+
+    # Runs the plugin installer on *peer* and prints the outcome.
+    private def peer_plugins(peer : String) : Bool
+      output = IO::Memory.new
+      error = IO::Memory.new
+      args = SSH.args("-T", "-o", "BatchMode=yes", "--", peer, "sshbridge __plugins")
+      status = Process.run("ssh", args, output: output, error: error)
+      if status.success?
+        puts "#{peer}: plugins #{output.to_s.strip}"
+        return true
+      end
+      reason = error.to_s.lines.first?.try(&.lchop("sshbridge: ").strip) || "exit #{status.exit_code}"
+      reason = "sshbridge there is too old; run: sshbridge update" if status.exit_code == 2
+      STDERR.puts "sshbridge: #{peer}: #{reason.starts_with?("plugins failed") ? reason : "plugins failed: #{reason}"}"
+      false
     end
 
     private def peer_version(peer : String) : String?

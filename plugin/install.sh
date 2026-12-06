@@ -7,7 +7,7 @@
 # Kimi Code: copies this directory to $KIMI_CODE_HOME/plugins/managed/sshbridge
 # (KIMI_CODE_HOME, as in kimi, defaults to ~/.kimi-code) and registers it in installed.json.
 #
-# Each agent is skipped when it is not installed.
+# Each agent is skipped when it is not installed; exit 3 when neither is.
 # Usage: plugin/install.sh
 set -euo pipefail
 
@@ -29,7 +29,7 @@ command -v python3 >/dev/null 2>&1 || die "python3 not found in PATH"
 claude=false kimi=false
 command -v claude >/dev/null 2>&1 && claude=true
 { command -v kimi >/dev/null 2>&1 || [ -d "$kimi_home" ]; } && kimi=true
-$claude || $kimi || die "neither claude nor kimi found"
+$claude || $kimi || { echo "install.sh: neither claude nor kimi found" >&2; exit 3; }
 
 install_claude() {
   if claude plugin marketplace list --json | grep -q "\"name\": \"$marketplace\""; then
@@ -43,6 +43,14 @@ install_claude() {
   else
     claude plugin install "$plugin"
   fi
+
+  # Other installed plugins from this marketplace (peerbox).
+  claude plugin list --json | python3 -c '
+import json, sys
+for entry in json.load(sys.stdin):
+    if entry.get("id", "").endswith("@" + sys.argv[1]) and entry["id"] != sys.argv[2]:
+        print(entry["id"])
+' "$marketplace" "$plugin" | while read -r other; do claude plugin update "$other"; done
 
   # Third-party marketplaces do not auto-update unless their settings entry says so.
   python3 - "$marketplace" "$repo" <<'PY'

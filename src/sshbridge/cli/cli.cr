@@ -24,9 +24,10 @@ module SSHBridge
       Command.new("restart", "[-f]", "Restart the daemon", group: Group::Setup,
         notes: "Checks the config first and waits until the daemon is up.",
         flags: [FORCE]) { |inv| CLI.restart(inv.flag?("force")) },
-      Command.new("update", "[-f]", "Update here and on peers", group: Group::Setup,
-        notes: "Pulls, rebuilds, installs and restarts sshbridge, then updates reachable peers.",
-        flags: [FORCE]) { |inv| CLI.update(inv.flag?("force")) },
+      Command.new("update", "[-f] [-p]", "Update here and on peers", group: Group::Setup,
+        notes: "Pulls, rebuilds, installs and restarts sshbridge, then updates reachable peers.\nWith --plugins, also installs or updates the Claude Code and Kimi Code plugins on each machine.",
+        flags: [FORCE, Flag.new('p', "plugins", nil, "Also update the agent plugins")],
+        examples: ["sshbridge update", "sshbridge update -p     # sshbridge and the agent plugins"]) { |inv| CLI.update(inv.flag?("force"), inv.flag?("plugins")) },
       Command.new("doctor", "", "Diagnose setup and peers", group: Group::Setup,
         notes: "Checks sshd, firewall, keys, ssh config, service, Tailscale and every peer.") { exit(Doctor.run(Format.color?) ? 0 : 1) },
       Command.new("logs", "[-f] [-n N]", "Show the daemon log", group: Group::Setup,
@@ -122,6 +123,7 @@ module SSHBridge
       Command.new("__wallet", "KEYFILE", "Open KWallet with a PAM key (run by login on the peer)", 1, 1) { |inv| Machine.open_wallet(inv.args.first) },
       Command.new("__update", "[-f]", "Update this machine only, reading the sudo password from stdin (run by a peer over ssh)",
         flags: [FORCE]) { |inv| CLI.update_here(inv.flag?("force")) },
+      Command.new("__plugins", "", "Install or update the agent plugins here (run by a peer's update --plugins)") { puts Update.plugins },
       Command.new("__share", "ACTION NAME PEER", "Serve a share sync for PEER (run by the peer over ssh)", 3, 3) { |inv| CLI.share_tool(*inv.args.values_at(0, 1, 2)) },
       Command.new("__complete", "LINE", "Print completions for a command line", 1, 1, passthrough: 0) { |inv| puts Completion.candidates(inv.args.first).join('\n') },
     ]
@@ -439,9 +441,21 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       Service.restart
     end
 
-    def update(force : Bool) : Nil
+    def update(force : Bool, plugins : Bool = false) : Nil
       ensure_idle(force)
-      exit 1 unless Update.peers(Update.run, force)
+      version = Update.run
+      ok = true
+      if plugins
+        begin
+          puts "Plugins #{Update.plugins}"
+        rescue ex : Error
+          STDERR.puts "sshbridge: #{ex.message}"
+          ok = false
+        end
+      end
+      ok = Update.peers(version, force, plugins) && ok
+      puts "Restart agent sessions or run /reload-plugins to load the plugins." if plugins
+      exit 1 unless ok
     end
 
     # Updates this machine for a peer's `update`; without a terminal the
