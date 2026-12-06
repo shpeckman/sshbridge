@@ -74,8 +74,12 @@ module SSHBridge
       Command.new("clipboard", "push|pull PEER", "Copy the files on the clipboard to PEER's clipboard (push) or PEER's to this one (pull)", 2, 2,
         args: [Arg::Choice, Arg::Peer], choices: %w(push pull),
         examples: ["sshbridge clipboard push mainframe", "sshbridge clipboard pull mainframe"]) { |inv| CLI.clipboard(inv.args[0], inv.args[1]) },
+      Command.new("input", "[status|switch] [--json] [PEER|local]", "Show where keyboard and pointer input goes, or send it to the next machine, PEER or back here (default: status)", 0, 2,
+        flags: [JSON_], args: [Arg::Choice, Arg::Peer], choices: %w(status switch),
+        examples: ["sshbridge input", "sshbridge input switch mainframe", "sshbridge input switch local"]) { |inv| CLI.input(inv.args.first? || "status", inv.args[1]?, inv.flag?("json")) },
       Command.new("relay", "", "Apply a relayed clipboard or notification event from stdin", hidden: true) { CLI.relay },
       Command.new("context", "", "Print the paired peers as context for a coding agent's session", hidden: true) { CLI.context },
+      Command.new("input-sink", "", "Replay input a peer sends over ssh through local virtual devices", hidden: true) { Input::Sink.run },
       Command.new("__wallet", "KEYFILE", "Open KWallet with a PAM key (run by login on the peer)", 1, 1, hidden: true) { |inv| Machine.open_wallet(inv.args.first) },
       Command.new("__complete", "LINE", "Print completions for a command line", 1, 1, passthrough: 0, hidden: true) { |inv| puts Completion.candidates(inv.args.first).join('\n') },
     ]
@@ -143,6 +147,33 @@ module SSHBridge
       else
         raise UsageError.new("unknown action '#{action}'.#{Format.suggest(action, find("clipboard").not_nil!.choices)}", "clipboard")
       end
+    end
+
+    def input(action : String, target : String?, json : Bool) : Nil
+      case action
+      when "status"
+        raise UsageError.new("unexpected argument '#{target}'", "input") if target
+        reply = input_request("input_status")
+        return puts reply.to_json if json
+        pending = reply["pending"].as_s?
+        puts "input:    #{reply["active"].as_s}#{pending ? " (switching to #{pending})" : ""}"
+        puts "hotkey:   #{reply["hotkey"].as_s} cycles #{reply["targets"].as_a.join(" → ")}"
+        puts "devices:"
+        reply["devices"].as_a.each { |device| puts "  #{device["kind"].as_s.ljust(9)} #{device["name"].as_s} (#{device["path"].as_s})" }
+        links = reply["links"].as_a
+        puts "links:    #{links.empty? ? "none" : links.map { |link| "#{link["peer"].as_s} (#{link["state"].as_s}, pointer scale #{link["scale"]})" }.join(", ")}"
+      when "switch"
+        reply = target ? input_request("input_switch", target: target) : input_request("input_switch")
+        json ? puts(reply.to_json) : puts("input goes to #{reply["active"].as_s}")
+      else
+        raise UsageError.new("unknown action '#{action}'.#{Format.suggest(action, find("input").not_nil!.choices)}", "input")
+      end
+    end
+
+    private def input_request(command : String, **fields) : JSON::Any
+      reply = JSON.parse(Control.request(command, **fields))
+      reply["error"]?.try { |error| raise Error.new("input: #{error.as_s}") }
+      reply
     end
 
     # Hands an event a peer's daemon sent over ssh to the local daemon.
