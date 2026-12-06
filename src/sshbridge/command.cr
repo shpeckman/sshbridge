@@ -7,8 +7,9 @@ module SSHBridge
   # Wrong command-line arguments: the CLI prints the command's help and exits 2.
   class UsageError < Error
     getter command : String?
+    getter action : String?
 
-    def initialize(message : String, @command : String? = nil)
+    def initialize(message : String, @command : String? = nil, @action : String? = nil)
       super(message)
     end
   end
@@ -27,6 +28,18 @@ module SSHBridge
       Choice
       Subcommand
       Text
+      Share
+      Machine
+    end
+
+    # Section of the command list a visible command appears in.
+    enum Group
+      Setup
+      Peers
+      Remote
+      Files
+      Jobs
+      Input
     end
 
     record Flag, short : Char?, long : String, value : String?, description : String, kind : Arg = Arg::None do
@@ -42,6 +55,15 @@ module SSHBridge
 
     HELP_FLAG = Flag.new('h', "help", nil, "Show this help")
 
+    # One form of a command that takes an action word first (`share add`).
+    # *usage* omits the command and action names; *args* gives the kinds of
+    # the positionals after the action word, the last one repeating.
+    record Action, name : String, usage : String, args : Array(Arg) = [] of Arg do
+      def arg(index : Int32) : Arg
+        args[index]? || args.last? || Arg::None
+      end
+    end
+
     # Parsed command line: positionals and the flags given, by long name.
     record Invocation, args : Array(String), options : Hash(String, String) do
       def flag?(long : String) : Bool
@@ -56,7 +78,9 @@ module SSHBridge
     # One subcommand. *args* gives the kind of each positional, the last one
     # repeating. With *passthrough* = n, the first non-flag word after n
     # positionals starts a verbatim tail (as does `--`), so remote commands
-    # keep their own flags.
+    # keep their own flags. *actions* lists the action words with their own
+    # usage, *default* the one assumed when the first word is none of them.
+    # Commands without a *group* are hidden from help and completion.
     struct Command
       getter name : String
       getter usage : String
@@ -65,15 +89,38 @@ module SSHBridge
       getter max : Int32?
       getter flags : Array(Flag)
       getter args : Array(Arg)
-      getter choices : Array(String)
       getter examples : Array(String)
       getter passthrough : Int32?
-      getter? hidden : Bool
+      getter group : Group?
+      getter actions : Array(Action)
+      getter default : String?
 
       def initialize(@name, @usage, @summary, @min = 0, @max = 0, *,
                      @flags = [] of Flag, @args = [] of Arg, @choices = [] of String,
-                     @examples = [] of String, @passthrough = nil, @hidden = false,
+                     @examples = [] of String, @passthrough = nil, @group = nil,
+                     @actions = [] of Action, @default = nil,
                      &@action : Invocation ->)
+      end
+
+      def hidden? : Bool
+        group.nil?
+      end
+
+      # The words a `Arg::Choice` positional takes: the action names, if any.
+      def choices : Array(String)
+        actions.empty? ? @choices : actions.map(&.name)
+      end
+
+      def find_action(word : String?) : Action?
+        actions.find { |action| action.name == word }
+      end
+
+      # The usage line of *action*, or of the whole command without one.
+      def usage_line(action : String? = nil) : String
+        form = find_action(action)
+        return "sshbridge #{name} #{usage}".rstrip unless form
+        word = form.name == default ? "[#{form.name}]" : form.name
+        "sshbridge #{name} #{word} #{form.usage}".rstrip
       end
 
       def call(invocation : Invocation) : Nil
@@ -121,14 +168,19 @@ module SSHBridge
 
       def help : String
         String.build do |io|
-          io << "Usage: sshbridge " << name
-          io << ' ' << usage unless usage.empty?
+          if actions.empty?
+            io << "Usage: " << usage_line
+          else
+            actions.each_with_index do |action, index|
+              io << (index.zero? ? "Usage: " : "\n       ") << usage_line(action.name)
+            end
+          end
           io << "\n\n" << summary << ".\n"
           table = all_flags.map { |flag| {flag.label, flag.description} }
           width = table.max_of(&.[0].size)
           io << "\nOptions:\n"
           table.each { |label, text| io << "  " << label.ljust(width) << "  " << text << '\n' }
-          unless choices.empty?
+          if actions.empty? && !choices.empty?
             io << "\nChoices: " << choices.join(", ") << '\n'
           end
           unless examples.empty?

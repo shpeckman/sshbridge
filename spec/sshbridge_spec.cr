@@ -466,6 +466,23 @@ describe SSHBridge::CLI do
     expect_raises(SSHBridge::UsageError, /unknown option/) { SSHBridge::CLI.find("status").not_nil!.parse(%w(--bogus)) }
     expect_raises(SSHBridge::UsageError, /missing/) { SSHBridge::CLI.find("unpair").not_nil!.parse([] of String) }
   end
+
+  it "groups visible commands and hides internal ones" do
+    help = SSHBridge::CLI.help
+    help.should contain("Setup:\n")
+    help.should contain("Jobs:\n")
+    help.should_not contain("  daemon ")
+    help.should_not contain("  version ")
+    SSHBridge::CLI.visible.none?(&.group.nil?).should be_true
+  end
+
+  it "prints a usage line per action" do
+    share = SSHBridge::CLI.find("share").not_nil!
+    share.usage_line("sync").should eq("sshbridge share sync NAME [PEER]")
+    share.usage_line("list").should eq("sshbridge share [list] [--json]")
+    share.help.should contain("       sshbridge share add [-n NAME] [-m] DIR PEER...")
+    SSHBridge::CLI.find("dock").not_nil!.choices.should eq(%w(open run read interrupt close))
+  end
 end
 
 describe SSHBridge::Copy do
@@ -507,6 +524,9 @@ describe SSHBridge::Completion do
       SSHBridge::Completion.candidates("sshbridge status --j").should eq(%w(--json))
       SSHBridge::Completion.candidates("sshbridge completion z").should eq(%w(zsh))
       SSHBridge::Completion.candidates("sshbridge send ").should eq([] of String)
+      SSHBridge::Completion.candidates("sshbridge input switch l").should eq(%w(local))
+      SSHBridge::Completion.candidates("sshbridge dock r").should eq(%w(run read))
+      SSHBridge::Completion.candidates("sshbridge config ").should eq(%w(show check edit path))
     end
   end
 

@@ -94,24 +94,24 @@ tailnet address.
 | `sshbridge connect PEER` / `sshbridge PEER` | Interactive shell on PEER. Command names win over peer names |
 | `sshbridge login [-l] PEER` | Logs your user on PEER into its desktop past the login screen; see [Remote login and reboot](#remote-login-and-reboot). `-l`/`--lock` locks the screen once the session is up |
 | `sshbridge reboot [-n] PEER` | Reboots PEER and waits until it answers again (up to 5 minutes); `-n`/`--no-wait` returns once the reboot has started |
-| `sshbridge run [-d] PEER CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive. `-d`/`--detach` queues it as a background job (no TTY, no stdin; output in the job log) that keeps running on PEER when the connection drops. Options after CMD belong to CMD; `--` is optional |
+| `sshbridge run [-d [--json]] PEER CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive. `-d`/`--detach` queues it as a background job (no TTY, no stdin; output in the job log) that keeps running on PEER when the connection drops; with `--json` it prints the queued job as JSON. Options after CMD belong to CMD; `--` is optional |
 | `sshbridge dock [open\|run\|read\|interrupt\|close] PEER [DIR \| [-T SECONDS] CMD...]` | Shell on PEER in a kitty window docked below the current one (25% of its height), for watching an agent work; see [Docked shell](#docked-shell). Plain `dock PEER [DIR]` opens it, in DIR when given |
-| `sshbridge cp [-a] [-w] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side, exactly one side is remote, `PEER:` alone is PEER's inbox |
+| `sshbridge cp [-a] [-w] [--json] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side, exactly one side is remote, `PEER:` alone is PEER's inbox. `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
 | `sshbridge input [status\|switch] [--json] [PEER\|local]` | Shows where keyboard and pointer input goes (default), or sends it to the next machine in the cycle, to PEER or back here (see Input sharing) |
 | `sshbridge share [list\|add\|remove\|sync] [--json]` | Keeps a directory in two-way sync with peers; see [Shared directories](#shared-directories) |
 | `sshbridge clipboard push\|pull PEER` | Copies the files on this machine's clipboard to PEER and puts them on PEER's clipboard (push), or the other way round (pull); waits until done |
-| `sshbridge send PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of files/directories to DIR on PEER (default: PEER's inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
-| `sshbridge get PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of remote PATHs to local DIR (default: local inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
+| `sshbridge send PEER PATH... [-t DIR] [-a] [-w] [--json]` | Queues a copy of files/directories to DIR on PEER (default: PEER's inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it; `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
+| `sshbridge get PEER PATH... [-t DIR] [-a] [-w] [--json]` | Queues a copy of remote PATHs to local DIR (default: local inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it; `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
 | `sshbridge jobs [--json]` | Lists running, queued and recent jobs with progress or outcome |
 | `sshbridge watch [ID]` | Follows a job (default: the newest active one, else the newest): progress for transfers, live output for `run -d`; exits with the job's outcome. Ctrl-C stops watching, not the job |
-| `sshbridge cancel [ID]` | Stops a queued or running job (default: the newest active one) |
+| `sshbridge cancel [ID]` | Stops a queued or running job (default on a terminal: the newest active one; without a terminal ID is required) |
 | `sshbridge logs [-f] [-n LINES]` | The service log (journalctl); `-f` follows it |
 | `sshbridge doctor` | Checks config, key, `~/.ssh/config` include, service, daemon, sshd, firewall, Tailscale, wl-clipboard (when the clipboard relay is on) and an ssh login to every peer; prints `ok`/`warn`/`FAIL` per check with the fixing command. Exits 1 when a check fails |
 | `sshbridge config [show\|check\|edit\|path]` | `show` (default) prints the effective config, `check` validates it, `edit` opens `$VISUAL`/`$EDITOR`, re-opens it while invalid and offers a restart, `path` prints its location |
 | `sshbridge completion bash\|zsh\|fish` | Prints the shell completion script (see Shell completion) |
-| `sshbridge daemon` | Runs the daemon in the foreground |
-| `sshbridge version` | Prints the version |
-| `sshbridge help [COMMAND]` | Lists commands, or COMMAND's options and examples; same as `COMMAND --help` |
+| `sshbridge help [COMMAND]` | Lists commands grouped by topic (Setup, Peers, Remote, Files, Jobs, Input), or COMMAND's usage per action, options and examples; same as `COMMAND --help` |
+| `sshbridge version` / `--version` | Prints the version (not listed in help) |
+| `sshbridge daemon` | Runs the daemon in the foreground; the service does this (not listed in help) |
 
 Every command takes `-h`/`--help`. Options may come before or after
 arguments, except after `run`'s CMD. A mistyped command or peer name gets a

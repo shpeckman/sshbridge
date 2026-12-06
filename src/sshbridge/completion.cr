@@ -86,7 +86,16 @@ module SSHBridge
       if (previous = before.last?) && (flag = command.flags.find(&.matches?(previous))) && flag.value
         return complete(flag.kind, command, positionals(command, before[0...-1]), current)
       end
-      complete(command.arg(positionals(command, before).size), command, positionals(command, before), current)
+      args = positionals(command, before)
+      return complete(command.arg(args.size), command, args, current) if command.actions.empty?
+      if action = command.find_action(args.first?)
+        complete(action.arg(args.size - 1), command, args[1..], current)
+      elsif args.empty?
+        fallback = command.find_action(command.default).try { |action| complete(action.arg(0), command, args, current) }
+        filter(command.choices, current) + (fallback || [] of String)
+      else
+        command.find_action(command.default).try { |action| complete(action.arg(args.size), command, args, current) } || [] of String
+      end
     end
 
     private def complete(kind : CLI::Arg, command : CLI::Command, positionals : Array(String), current : String) : Array(String)
@@ -94,6 +103,8 @@ module SSHBridge
       in .peer?, .target?   then filter(peer_names, current)
       in .job?              then filter(job_ids, current)
       in .choice?           then filter(command.choices, current)
+      in .share?            then filter(share_names, current)
+      in .machine?          then filter(peer_names + ["local"], current)
       in .subcommand?       then filter(CLI.visible.map(&.name), current)
       in .local_path?       then [FILES]
       in .remote_path?      then positionals.first?.try { |peer| remote(peer, current) } || [] of String
@@ -124,6 +135,12 @@ module SSHBridge
       return [] of String unless status.success?
       filter(output.to_s.lines.map { |entry| directory + entry }, partial)
     rescue File::Error | IO::Error
+      [] of String
+    end
+
+    private def share_names : Array(String)
+      ShareStore.load.shares.keys
+    rescue Error | File::Error | IO::Error
       [] of String
     end
 

@@ -83,21 +83,25 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
   `share sync NAME [PEER]` syncs now and prints `PEER: N sent, N received,
   N moved to trash[, N conflict(s)]` per peer, exit 1 when one failed.
   `share remove NAME [PEER...]` stops sharing; files stay.
-- `sshbridge send PEER PATH... [-t DIR] [-a] [-w]`, `sshbridge get PEER PATH... [-t DIR] [-a] [-w]`
+- `sshbridge send PEER PATH... [-t DIR] [-a] [-w] [--json]`, `sshbridge get PEER PATH... [-t DIR] [-a] [-w] [--json]`
   — rsync as a daemon job; remote paths relative to the remote home, local
   paths relative to the caller's directory. Without `--wait` they print
   `job N queued: ...` and exit 0 immediately; use `--wait` (or
   `sshbridge watch N`) to block until done and get the outcome as exit status.
+  `--json` (also on `cp` and `run -d`) prints `{"job":{...},"queued":BOOL}`
+  instead (`job.id`, `job.state`); with `--wait` it prints the finished job
+  object once it ends and exits with its outcome.
 - Transfers skip files the sending side's `.gitignore` excludes; `-a`/`--all`
   (also on `cp`) copies them.
 - Submitting work identical to an active job prints
   `job N already running: ...` (or `queued`) instead of a second job.
-- `sshbridge run -d PEER -- CMD...` — background command; no stdin/TTY. It
+- `sshbridge run -d [--json] PEER -- CMD...` — background command; no stdin/TTY. It
   runs detached on the peer and survives connection drops and daemon restarts.
   Output: `~/.local/state/sshbridge/jobs/N.log`.
 - `sshbridge jobs [--json]`, `sshbridge watch [N]` (exit 0 done, the
-  failure's exit code or 1), `sshbridge cancel [N]`. Without N, `watch` and
-  `cancel` pick the newest active job; pass N when other jobs may run.
+  failure's exit code or 1), `sshbridge cancel [N]`. Without N, `watch`
+  picks the newest active job, else the newest job; `cancel` needs N without
+  a terminal (exit 2). Pass N when other jobs may run.
 - `sshbridge dock PEER [DIR]` — opens (or reuses) a kitty window docked below
   the caller's window (`$KITTY_WINDOW_ID`), logged into PEER, so the user can
   watch, and changes into DIR when given (exit 1 when DIR does not exist);

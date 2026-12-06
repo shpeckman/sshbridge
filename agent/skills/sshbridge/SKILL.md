@@ -37,7 +37,7 @@ manages their SSH keys and connections. Peer names are lowercase hostnames.
   (`ls` → `eza`). One CMD argument is a shell command line; several arguments
   are quoted, so `sshbridge run PEER bash -c 'a && b'` passes bash syntax
   intact. Prefer `command ls`.
-- `sshbridge run -d PEER CMD...` — background job for long commands; it keeps
+- `sshbridge run -d [--json] PEER CMD...` — background job for long commands; it keeps
   running on the peer through connection drops; output in
   `~/.local/state/sshbridge/jobs/N.log` on this machine.
 
@@ -71,8 +71,10 @@ watch, use the dock instead of `run`:
 ## Jobs
 
 - `sshbridge jobs --json`, `sshbridge watch N` (exit 0 when done),
-  `sshbridge cancel N`. Pass N explicitly; without it the newest active job is
-  used.
+  `sshbridge cancel N`. Pass N explicitly: `cancel` without N fails (exit 2)
+  when not on a terminal, and `watch` without N may pick another job.
+- `--json` on `cp`, `send`, `get` and `run -d` prints
+  `{"job":{"id":N,...},"queued":BOOL}`; with `--wait` the finished job.
 
 ## Errors
 
