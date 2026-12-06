@@ -15,7 +15,7 @@ module PeerInput
     def run : Nil
       input = STDIN
       input.raw! if input.tty?
-      STDOUT.print Protocol::READY, '\n'
+      STDOUT.print Protocol::READY, ' ', Screen.width || 0, '\n'
       STDOUT.flush
       devices = {} of UInt16 => Uinput
       spawn watchdog(devices)

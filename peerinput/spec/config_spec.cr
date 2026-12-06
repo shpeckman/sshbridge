@@ -13,11 +13,12 @@ describe PeerInput::Config do
 
   it "reads hotkey, targets and devices" do
     SpecEnv.with_temp_home do |home|
-      SpecEnv.write(home / ".config/peerinput/config.yml", "hotkey: super+f12\ntargets: [nas]\ndevices: [Touchpad]\n")
+      SpecEnv.write(home / ".config/peerinput/config.yml", "hotkey: super+f12\ntargets: [nas]\ndevices: [Touchpad]\nscale: {nas: 1.5}\n")
       config = PeerInput::Config.load
       config.hotkey.should eq "super+f12"
       config.target_names.should eq ["nas"]
       config.devices.should eq ["Touchpad"]
+      config.scale.should eq({"nas" => 1.5})
     end
   end
 
@@ -29,6 +30,8 @@ describe PeerInput::Config do
       expect_raises(PeerInput::Error, /targets: 'local' is implied/) { PeerInput::Config.load }
       SpecEnv.write(home / ".config/peerinput/config.yml", "hotkey: [\n")
       expect_raises(PeerInput::Error, /config\.yml/) { PeerInput::Config.load }
+      SpecEnv.write(home / ".config/peerinput/config.yml", "scale: {mainframe: 0}\n")
+      expect_raises(PeerInput::Error, /scale: mainframe: must be greater than 0/) { PeerInput::Config.load }
     end
   end
 end

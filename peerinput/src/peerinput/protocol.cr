@@ -10,11 +10,13 @@ module PeerInput
   #   'U'                        release every held key, button and touch
   #   'P'                        ping; the sink answers with one 'p' byte
   #
-  # The sink starts by printing `READY` and a newline once its terminal is in
-  # raw mode, then sends only 'p' bytes.
+  # The sink starts by printing `READY`, a space, its screen width in logical
+  # pixels (0 when unknown) and a newline once its terminal is in raw mode,
+  # then sends only 'p' bytes.
   module Protocol
-    VERSION = 1
-    READY   = "peerinput-sink #{VERSION}"
+    VERSION = 2
+    NAME    = "peerinput-sink"
+    READY   = "#{NAME} #{VERSION}"
 
     DEVICE  = 'D'.ord.to_u8
     REMOVE  = 'R'.ord.to_u8

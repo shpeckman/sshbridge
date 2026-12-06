@@ -23,10 +23,11 @@ mouse to an sshbridge peer (deskflow replacement). Hotkey (default
 - `peerinput status [--json]` — JSON keys `active` (`local` or peer),
   `pending` (target waiting for keys to be released, or null), `hotkey`,
   `targets` (cycle, starting with `local`), `devices[] {name, kind, path}`
-  (kind `keyboard|pointer|touchpad`), `links[] {peer, state}` (state
-  `connecting|ready|closed`).
-- `peerinput switch PEER|local` — exits when the switch happened (waits for
-  the link, up to ~10 s, and for all keys to be released); prints
+  (kind `keyboard|pointer|touchpad`), `links[] {peer, state, scale}` (state
+  `connecting|ready|closed`; scale = pointer speed factor).
+- `peerinput switch [PEER|local]` — without an argument, the next target in
+  the cycle (like the hotkey). Exits when the switch happened (waits for
+  the link, up to ~10 s, and for all keys to be released, at most 1 s); prints
   `input goes to X`. Switching takes the user's keyboard away from this
   machine: only do it when the user asks.
 - `peerinput config [path|check]`, `peerinput restart`,
@@ -39,7 +40,9 @@ mouse to an sshbridge peer (deskflow replacement). Hotkey (default
 `~/.config/peerinput/config.yml`: `hotkey` (modifiers ctrl/alt/shift/super +
 one key, US-layout names), `targets` (peer names; default all sshbridge peers;
 `local` is implied and rejected), `devices` (name substrings; default all
-keyboards, pointers, touchpads). Apply with `peerinput restart`.
+keyboards, pointers, touchpads), `scale` (peer name → pointer speed factor
+> 0; default peer screen width / local screen width, via `kscreen-doctor`
+or DRM modes). Apply with `peerinput restart`.
 
 ## Gotchas
 
@@ -49,8 +52,10 @@ keyboards, pointers, touchpads). Apply with `peerinput restart`.
   grabbed only while a peer has the input.
 - Touchscreens and tablets (`INPUT_PROP_DIRECT`) are never captured.
 - Link drop while a peer has input → input returns locally and
-  `notify-send` reports it. Peer releases keys after 3 s without frames;
-  links close after 10 min unused.
+  `notify-send` reports it. Peer releases keys after 3 s without frames.
+  Links to all targets stay open and reconnect with backoff (5 s → 60 s).
+- Both machines must run the same peerinput version; otherwise the link fails
+  with `PEER runs another peerinput version`.
 - Hotkey names are physical US-layout keys.
 
 ## Errors

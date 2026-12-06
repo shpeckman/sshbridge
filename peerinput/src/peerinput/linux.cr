@@ -75,6 +75,7 @@ module PeerInput
     ABS_MT_SLOT        =  0x2f_u16
     ABS_MT_TRACKING_ID =  0x39_u16
     ABS_MT_POSITION_X  =  0x35_u16
+    ABS_MT_POSITION_Y  =  0x36_u16
 
     INPUT_PROP_DIRECT = 0x01_u16
     PROP_MAX          =     0x1f

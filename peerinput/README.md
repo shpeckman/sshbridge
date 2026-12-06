@@ -36,13 +36,14 @@ Undo with `peerinput disable` (and `make uninstall`).
 ## Use
 
 Press **ctrl+alt+space** to cycle: this machine → each peer → this machine.
-The switch happens once every key is released, so the hotkey's modifiers
-never get stuck on either side. While a peer has the input, this machine sees
+The switch happens once every key is released (at most one second later;
+keys still down are then released on the side losing the input), so the
+hotkey's modifiers never get stuck on either side. While a peer has the input, this machine sees
 none of it.
 
 | Command | Does |
 | --- | --- |
-| `peerinput switch PEER` / `switch local` | Send input to PEER or back here |
+| `peerinput switch [PEER\|local]` | Send input to PEER or back here; without an argument, to the next in the cycle |
 | `peerinput status [--json]` | Where input goes, captured devices, connections |
 | `peerinput config [path\|check]` | Effective config, its file, validation |
 | `peerinput restart` | Restart the daemon (after config changes) |
@@ -50,9 +51,10 @@ none of it.
 | `peerinput enable` / `disable` | Set up / remove device access and the service |
 | `peerinput help [COMMAND]` | Help |
 
-The connection to a peer opens on first switch and stays open for quick
-switching; it closes after 10 minutes unused. If it drops while the peer has
-the input, the input comes back here and a desktop notification says why. On
+The daemon keeps a connection open to every target, so switching is
+instant, and reconnects in the background (after 5 s, doubling up to a
+minute) when one drops. If it drops while the peer has the input, the input
+comes back here and a desktop notification says why. On
 the peer, keys and touches are released when the stream stalls for 3 seconds,
 and its virtual devices disappear with the connection.
 
@@ -64,7 +66,13 @@ and its virtual devices disappear with the connection.
 hotkey: ctrl+alt+space   # modifiers (ctrl, alt, shift, super) + one key
 targets: [mainframe]     # peers the hotkey cycles through; default: all sshbridge peers
 devices: [Touchpad, AT Translated]   # name substrings to capture; default: every keyboard, mouse, touchpad
+scale: {mainframe: 1.5}  # pointer speed factor per peer; default: peer screen width / this screen width
 ```
+
+Pointer motion on a peer is scaled by its screen width over this machine's
+(logical pixels, all monitors side by side), so crossing the screen takes
+the same hand movement on both. Touchpads keep gestures and taps intact.
+`peerinput status` shows the factor in use; `scale` overrides it.
 
 Keys: `a`–`z`, `0`–`9`, `f1`–`f12`, `space`, `tab`, `enter`, `esc`,
 `backspace`, `grave`, `minus`, `equal`, `leftbrace`, `rightbrace`,

@@ -9,7 +9,7 @@ module PeerInput
       "enable"  => {"peerinput enable", "Set up device access (sudo, asks first) and start the user service."},
       "disable" => {"peerinput disable", "Stop and remove the user service and the udev rule."},
       "status"  => {"peerinput status [--json]", "Show where input goes, captured devices and peer connections."},
-      "switch"  => {"peerinput switch PEER|local", "Send input to PEER or back to this machine."},
+      "switch"  => {"peerinput switch [PEER|local]", "Send input to the next machine in the cycle, or to PEER or back to this machine."},
       "restart" => {"peerinput restart", "Restart the daemon, e.g. after editing the config."},
       "logs"    => {"peerinput logs [-n LINES] [-f]", "Show the daemon's log."},
       "config"  => {"peerinput config [path|check]", "Show the effective config, its file or validate it."},
@@ -85,12 +85,14 @@ module PeerInput
       puts "devices:"
       reply["devices"].as_a.each { |device| puts "  #{device["kind"].as_s.ljust(9)} #{device["name"].as_s} (#{device["path"].as_s})" }
       links = reply["links"].as_a
-      puts "links:    #{links.empty? ? "none" : links.map { |link| "#{link["peer"].as_s} (#{link["state"].as_s})" }.join(", ")}"
+      puts "links:    #{links.empty? ? "none" : links.map { |link| "#{link["peer"].as_s} (#{link["state"].as_s}, pointer scale #{link["scale"]})" }.join(", ")}"
     end
 
     private def self.switch(args : Array(String)) : Nil
-      raise Usage.new("switch", "expected one target") unless args.size == 1
-      reply = request({"cmd" => "switch", "target" => args[0]}, Link::CONNECT_TIMEOUT + 5.seconds)
+      raise Usage.new("switch", "expected at most one target") if args.size > 1
+      data = {"cmd" => "switch"}
+      args.first?.try { |target| data["target"] = target }
+      reply = request(data, Link::CONNECT_TIMEOUT + 5.seconds)
       puts "input goes to #{reply["active"].as_s}"
     end
 

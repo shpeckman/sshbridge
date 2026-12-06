@@ -19,7 +19,24 @@ module PeerInput
     getter abs : Hash(UInt16, Array(Int32)) # code => value, minimum, maximum, fuzz, flat, resolution
     getter props : Array(UInt16)
 
+    # Touchpad axes whose resolution `#scaled` changes.
+    SCALED_AXES = {Linux::ABS_X, Linux::ABS_Y, Linux::ABS_MT_POSITION_X, Linux::ABS_MT_POSITION_Y}
+
     def initialize(@name, @id, @codes, @abs, @props)
+    end
+
+    # A touchpad copy whose resolution (units per mm) is divided by *factor*,
+    # so the receiving libinput moves the pointer *factor* times as far while
+    # coordinates, taps and gestures stay untouched. Other devices: `self`.
+    def scaled(factor : Float64) : Caps
+      return self if factor == 1.0 || !kind.try(&.touchpad?)
+      abs = @abs.to_h do |code, info|
+        next {code, info} unless SCALED_AXES.includes?(code) && info[5] > 0
+        scaled = info.dup
+        scaled[5] = {(info[5] / factor).round.to_i, 1}.max
+        {code, scaled}
+      end
+      Caps.new(@name, @id, @codes, abs, @props)
     end
 
     def has?(type : UInt16, code : Int) : Bool

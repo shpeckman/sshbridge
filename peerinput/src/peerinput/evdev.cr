@@ -50,9 +50,22 @@ module PeerInput
 
     # Whether any key or button is down right now.
     def keys_down? : Bool
+      key_state.any? { |byte| byte != 0 }
+    end
+
+    # The key and button codes that are down right now.
+    def keys : Set(UInt16)
+      keys = Set(UInt16).new
+      key_state.each_with_index do |byte, index|
+        8.times { |bit| keys << (index * 8 + bit).to_u16 if byte.bit(bit) == 1 }
+      end
+      keys
+    end
+
+    private def key_state : Bytes
       buffer = Bytes.new(Linux::KEY_MAX // 8 + 1)
       Linux.ioctl(fd, Linux.eviocgkey(buffer.size), buffer.to_unsafe, "EVIOCGKEY")
-      buffer.any? { |byte| byte != 0 }
+      buffer
     end
 
     def grab(on : Bool) : Nil
