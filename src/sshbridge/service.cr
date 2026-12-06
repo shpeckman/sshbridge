@@ -35,16 +35,16 @@ module SSHBridge
       end
     end
 
-    # Installs and starts everything `sshbridge` needs; *linger* keeps the
-    # daemon running while logged out.
-    # With an input section in *config*, also gives the user access to input
-    # devices and /dev/uinput.
-    def enable(config : Config, linger : Bool) : Nil
-      steps = config.input ? Input::Setup.steps : [] of Step
+    # Installs and starts everything sshbridge needs; *linger* keeps the
+    # daemon running while logged out. With *input*, or an input section in
+    # *config*, also gives the user access to input devices and /dev/uinput.
+    def enable(config : Config, linger : Bool, input : Bool = false) : Nil
+      input ||= !config.input.nil?
+      steps = input ? Input::Setup.steps : [] of Step
       steps.concat([unit_step, sshd_step, open_firewall_step(config)].compact)
       steps << linger_step if linger
       apply(steps)
-      if config.input && Input::Setup.member? && !Input::Setup.active?
+      if input && Input::Setup.member? && !Input::Setup.active?
         puts "Log out and back in (or reboot) so #{Input::Setup::GROUP} membership applies, then run: sshbridge restart"
       end
     end

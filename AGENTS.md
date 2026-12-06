@@ -1,13 +1,17 @@
 # sshbridge — agent notes
 
 CLI + systemd user daemon that pairs the user's own machines (LAN, or Tailscale when apart) and manages
-OpenSSH keys, config and persistent connections between them.
+OpenSSH keys, config and persistent connections between them. Optionally
+shares one machine's keyboard, mouse and touchpad with its peers (input sharing).
 
 ## Install / invoke
 
 - Build and install: `make install` (sudo for `/usr/local/bin/sshbridge`).
-- Set up: `sshbridge enable [--linger]` writes and starts the systemd user
-  service, enables sshd and opens firewall ports. Root steps prompt `y/N` and
+- Set up: `sshbridge enable [--linger] [--input]` writes and starts the systemd user
+  service, enables sshd and opens firewall ports. With `--input` or an
+  `input:` section in the config it also installs a udev rule for
+  `/dev/uinput` and adds the user to the `input` group (log out and back in,
+  then `sshbridge restart`). Root steps prompt `y/N` and
   use sudo; needs a terminal. Rerunning is safe. Undo: `sshbridge disable`.
 - Update to the newest version: `sshbridge update` (git pull in the checkout the
   binary was built from, `make install` via sudo, restart; needs a TTY for sudo).
@@ -89,6 +93,14 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
   with `allow_remote_control yes` and `listen_on unix:${XDG_RUNTIME_DIR}/kitty`,
   and a peer shell emitting OSC 133 marks (fish ≥ 4). Avoid full-screen
   programs in the dock; pagers are set to `cat`.
+- `sshbridge input [status] [--json]` — where input goes. JSON keys: `active`
+  (`local` or a peer), `pending`, `hotkey`, `targets` (the cycle, starting
+  with `local`), `devices[]` (`name`, `kind` `keyboard|pointer|touchpad`,
+  `path`), `links[]` (`peer`, `state` `connecting|ready|closed`, `scale`).
+- `sshbridge input switch [PEER|local]` — sends input to the next machine in
+  the cycle, PEER or back here; waits for the link and for keys to be
+  released, prints `input goes to NAME`. It takes the keyboard away from
+  this machine: only switch when the user asks.
 - `sshbridge config show|check|path` — effective config, validation (exit 1
   when invalid), file location. `config edit` is interactive.
 - Plain `ssh PEER`, `scp`, `rsync -e ssh` also work after pairing, because
@@ -138,7 +150,18 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
   machines (`sshbridge doctor` warns when it is missing); copied files only
   move with `sshbridge clipboard push|pull`. A peer on an older sshbridge
   rejects image and file events; text still works.
-- `sshbridge relay`, `sshbridge context` and `sshbridge __complete` are
+- Input sharing is on when config.yml has an `input:` section (`input: {}`
+  for defaults; keys `hotkey` default `ctrl+alt+space`, `targets` default
+  every paired peer, `devices` name substrings, `scale` peer → factor > 0;
+  see README) on the machine whose devices are shared, after
+  `sshbridge restart`. Receiving peers need `sshbridge enable --input`.
+  Both machines need the same sshbridge version. Keyboards are always
+  grabbed (replayed locally through a virtual device); pointers and touchpads
+  only while a peer has input. Stop deskflow or similar tools first;
+  `doctor` warns when one runs. When the active peer drops, input returns
+  local with a desktop notification. Each switch also runs
+  `clipboard pull`/`push` for copied files.
+- `sshbridge relay`, `sshbridge context`, `sshbridge input-sink` and `sshbridge __complete` are
   internal (peers, the agent plugin's SessionStart hook and shell completion
   call them); do not invoke them.
 - A peer named like a command (`status`, `logs`, ...) cannot use the
@@ -164,3 +187,9 @@ errors (unknown command or option, wrong argument count) exit 2 and print the
 command's usage line. Unknown commands and peer names add
 `Did you mean '<name>'?`. Daemon-down errors name the cause and the next
 command (`sshbridge enable`, `sshbridge restart` or `sshbridge logs`).
+
+Input sharing errors: `sshbridge: daemon: input sharing is off; add 'input: {}' to
+CONFIG and run: sshbridge restart`, `sshbridge: input: unknown target 'X';
+targets: ...`, `sshbridge: input: cannot reach PEER: REASON`, and in the
+daemon log `cannot open /dev/uinput (permission denied); run: sshbridge
+enable --input` or `PEER runs another sshbridge input version`.

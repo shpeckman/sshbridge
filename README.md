@@ -4,7 +4,8 @@ LAN SSH bridge between your own machines. A small daemon on each machine finds
 the others on the local network, pairs them once with a confirmation code, and
 keeps a warm OpenSSH connection open so shells, commands and file copies start
 instantly. All transport and crypto is OpenSSH; sshbridge only manages keys,
-config and connections.
+config and connections. It can also share this machine's keyboard, mouse and
+touchpad with its peers (see Input sharing).
 
 ## Requirements
 
@@ -14,6 +15,9 @@ config and connections.
   [Tailscale](https://tailscale.com) tailnet for use away from home
 - `wl-clipboard` on Wayland to relay copied images and files (text works
   without it)
+- For input sharing: Linux on both machines, read access to
+  `/dev/input/event*` and write access to `/dev/uinput` (`sshbridge enable`
+  sets both up)
 
 ## Install
 
@@ -76,7 +80,7 @@ tailnet address.
 
 | Command | Does |
 | --- | --- |
-| `sshbridge enable [-l\|--linger]` | Sets up service, sshd, firewall (see Install) |
+| `sshbridge enable [-l\|--linger] [-i\|--input]` | Sets up service, sshd, firewall (see Install); with `--input` or an `input:` section also input device access (see Input sharing) |
 | `sshbridge disable` | Removes the service, closes discovery/pairing ports |
 | `sshbridge restart [-f\|--force]` | Checks the config, restarts the service and waits up to 5 s until the daemon answers; on failure prints the last log lines. Refuses while jobs are active unless `--force` |
 | `sshbridge update [-f\|--force]` | Pulls the checkout it was built from, rebuilds and installs (sudo) if the version changed, then restarts the service. Refuses while jobs are active unless `--force`. On a peer: `ssh -t <peer> sshbridge update` |
@@ -89,6 +93,7 @@ tailnet address.
 | `sshbridge run [-d] PEER CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive. `-d`/`--detach` queues it as a background job (no TTY, no stdin; output in the job log) that keeps running on PEER when the connection drops. Options after CMD belong to CMD; `--` is optional |
 | `sshbridge dock [open\|run\|read\|interrupt\|close] PEER [DIR \| [-T SECONDS] CMD...]` | Shell on PEER in a kitty window docked below the current one (25% of its height), for watching an agent work; see [Docked shell](#docked-shell). Plain `dock PEER [DIR]` opens it, in DIR when given |
 | `sshbridge cp [-a] [-w] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side, exactly one side is remote, `PEER:` alone is PEER's inbox |
+| `sshbridge input [status\|switch] [--json] [PEER\|local]` | Shows where keyboard and pointer input goes (default), or sends it to the next machine in the cycle, to PEER or back here (see Input sharing) |
 | `sshbridge clipboard push\|pull PEER` | Copies the files on this machine's clipboard to PEER and puts them on PEER's clipboard (push), or the other way round (pull); waits until done |
 | `sshbridge send PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of files/directories to DIR on PEER (default: PEER's inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
 | `sshbridge get PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of remote PATHs to local DIR (default: local inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
@@ -318,6 +323,8 @@ inbox: Downloads        # default send/get directory, relative to home
 max_jobs: 2             # background jobs running at once per peer
 clipboard: true         # mirror the clipboard to connected peers
 notifications: true     # mirror desktop notifications to connected peers
+input:                  # share keyboard and pointer (see Input sharing); omit to turn off
+  hotkey: ctrl+alt+space
 forwards:               # port forwards, kept up with the peer's connection
   - {peer: mainframe, port: 11434}                     # local: this machine's :11434 -> mainframe:11434
   - {peer: mainframe, port: 8888, to: 8080}            # local: :8888 -> mainframe:8080
@@ -352,8 +359,60 @@ background job and then puts them on PEER's clipboard, so a paste in Dolphin
 there pastes real files. `sshbridge clipboard pull PEER` does the same in the
 other direction. A file set already pushed is not copied again until a file
 changes. The receiving machine keeps the newest 3 sets in its cache.
-[peerinput](https://github.com/shpeckman/peerinput) runs push and pull on
-every input switch. A cut in the file manager is copied, not moved.
+Input sharing runs pull and push on every input switch. A cut in the file manager is copied, not moved.
+
+## Input sharing
+
+sshbridge can share this machine's keyboard, mouse and touchpad with its
+peers, like deskflow. A hotkey (default Ctrl+Alt+Space) moves input along
+the cycle this machine → each target peer → this machine. Raw evdev events go
+over a dedicated ssh connection to `sshbridge input-sink` on the peer, which
+replays them through virtual uinput devices, so touchpads keep their libinput
+gestures and taps. On every switch, files on the clipboard of the machine
+input leaves are pulled from it and pushed to the machine it enters
+(`clipboard push|pull`; needs `wl-clipboard` on both and `clipboard: true`).
+
+Turn it on with an `input:` section in `~/.config/sshbridge/config.yml` on
+the machine whose devices you share (`input: {}` takes the defaults), then
+run `sshbridge enable` there and `sshbridge enable --input` on every peer that
+receives input: it installs `/etc/udev/rules.d/70-sshbridge-input.rules` and
+`/etc/modules-load.d/sshbridge-input.conf` (uinput) and adds you to the
+`input` group. Log out and back in so the membership applies, then run
+`sshbridge restart`; `sshbridge doctor` reports what is missing. Stop
+deskflow (or any other input sharing) first: both grab the same devices.
+
+```yaml
+input:
+  hotkey: ctrl+alt+space   # modifiers (ctrl, alt, shift, super) + one key
+  targets: [mainframe]     # peers in the cycle, default: every paired peer
+  devices: [Touchpad]      # name substrings, default: every keyboard, mouse and touchpad
+  scale: {mainframe: 1.5}  # pointer speed factor per peer, > 0
+```
+
+Hotkey keys are physical US-layout keys: a–z, 0–9, f1–f12, space, tab,
+enter, esc, backspace, grave, minus, equal, leftbrace, rightbrace, semicolon,
+apostrophe, backslash, comma, dot, slash, capslock, scrolllock, pause,
+insert, delete, home, end, pageup, pagedown, up, down, left, right. `scale`
+defaults to the peer's screen width divided by this machine's (logical
+pixels, all monitors side by side). Devices plugged in later are picked up
+within 2 s; touchscreens and tablets are never captured.
+
+A switch waits until every key, button and finger is up (at most 1 s, then
+held keys are released on the side losing input). While a peer has input,
+this machine sees none of it. Connections to all targets stay open and
+reconnect after 5 s, doubling up to 1 min; when the active peer's connection
+drops, input returns here and a desktop notification says so. The peer
+releases everything after 3 s without data, and its virtual devices disappear
+with the connection. Both machines need the same sshbridge version.
+
+`sshbridge input switch` waits until the peer's connection is ready and
+prints `input goes to NAME`; `sshbridge input --json` prints `active`,
+`pending`, `hotkey`, `targets`, `devices` and `links`.
+
+Coming from the separate peerinput tool: on each machine run
+`peerinput disable` and `sudo rm /usr/local/bin/peerinput`, move its
+settings from `~/.config/peerinput/config.yml` under `input:`, then run
+`sshbridge enable`.
 
 ## Files
 

@@ -13,9 +13,10 @@ module SSHBridge
     JSON_ = Flag.new(nil, "json", nil, "Print machine-readable JSON")
 
     COMMANDS = [
-      Command.new("enable", "[-l]", "Install and start the service, sshd and firewall rules",
-        flags: [Flag.new('l', "linger", nil, "Keep the service running while logged out")],
-        examples: ["sshbridge enable", "sshbridge enable --linger"]) { |inv| Service.enable(Config.load, inv.flag?("linger")) },
+      Command.new("enable", "[-l] [-i]", "Install and start the service, sshd and firewall rules",
+        flags: [Flag.new('l', "linger", nil, "Keep the service running while logged out"),
+                Flag.new('i', "input", nil, "Also set up input device access, to receive shared input (implied by an input: section)")],
+        examples: ["sshbridge enable", "sshbridge enable --linger", "sshbridge enable --input"]) { |inv| Service.enable(Config.load, inv.flag?("linger"), inv.flag?("input")) },
       Command.new("disable", "", "Stop and remove the service, close discovery/pairing ports") { Service.disable(Config.load) },
       Command.new("restart", "[-f]", "Check the config, restart the service and wait until the daemon is up",
         flags: [FORCE]) { |inv| CLI.restart(inv.flag?("force")) },
