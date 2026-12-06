@@ -135,9 +135,10 @@ module SSHBridge
     # `cp` arguments: a `PEER:path` completes remotely, anything else offers
     # local files plus `PEER:` prefixes.
     private def location(current : String) : Array(Candidate)
-      if target = Copy.remote(current)
+      if target = (Copy.remote(current) rescue nil)
         peer, path = target
-        return remote(peer, path).map { |entry| Candidate.new("#{peer}:#{entry.word}") } if PeerStore.load[peer]?
+        prefix = current.starts_with?(':') ? "" : peer
+        return remote(peer, path).map { |entry| Candidate.new("#{prefix}:#{entry.word}") } if PeerStore.load[peer]?
       end
       [FILES] + filter(peers.map { |peer| peer.copy_with(word: "#{peer.word}:") }, current)
     end

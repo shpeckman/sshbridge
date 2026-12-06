@@ -81,7 +81,9 @@ module SSHBridge
     # keep their own flags. *actions* lists the action words with their own
     # usage, *default* the one assumed when the first word is none of them.
     # *notes* add detail to the command's own help that the one-line *summary*
-    # leaves out. Commands without a *group* are hidden from help and completion.
+    # leaves out. With *peer*, the first positional (after the action word) is
+    # an optional PEER: when it names no paired peer, the default peer goes
+    # there (`PeerStore#default`). Commands without a *group* are hidden from help and completion.
     struct Command
       getter name : String
       getter usage : String
@@ -96,11 +98,12 @@ module SSHBridge
       getter actions : Array(Action)
       getter default : String?
       getter notes : String?
+      getter? peer : Bool
 
       def initialize(@name, @usage, @summary, @min = 0, @max = 0, *,
                      @flags = [] of Flag, @args = [] of Arg, @choices = [] of String,
                      @examples = [] of String, @passthrough = nil, @group = nil,
-                     @actions = [] of Action, @default = nil, @notes = nil,
+                     @actions = [] of Action, @default = nil, @notes = nil, @peer = false,
                      &@action : Invocation ->)
       end
 
@@ -131,7 +134,7 @@ module SSHBridge
 
       # Returns the parsed arguments, or nil when help was asked for.
       def parse(argv : Array(String)) : Invocation?
-        head, tail = split(argv)
+        head, tail = split(peer? ? with_peer(argv) : argv)
         options = {} of String => String
         positionals = [] of String
         help = false
@@ -205,6 +208,38 @@ module SSHBridge
       private def check(count : Int32) : Nil
         raise UsageError.new("missing argument", name) if count < min
         max.try { |limit| raise UsageError.new("too many arguments", name) if count > limit }
+      end
+
+      # Inserts the default peer where PEER goes unless a paired peer is named
+      # there. Stops at the PEER word, so flags of a remote command (`run df
+      # -h`) are not read as `--help`.
+      private def with_peer(argv : Array(String)) : Array(String)
+        words = [] of Int32
+        needed = 1
+        index = 0
+        while index < argv.size && words.size < needed
+          token = argv[index]
+          break if token == "--"
+          if token.starts_with?('-') && token.size > 1
+            return argv if HELP_FLAG.matches?(token)
+            flag = flags.find(&.matches?(token))
+            index += 1 if flag && flag.value && !token.includes?('=')
+          else
+            if words.empty? && !actions.empty?
+              if find_action(token)
+                needed = 2
+              elsif default.nil?
+                return argv
+              end
+            end
+            words << index
+          end
+          index += 1
+        end
+        at = words[needed - 1]?
+        peers = PeerStore.load
+        return argv if at && peers[argv[at]]?
+        argv.dup.insert(at || index, peers.default)
       end
 
       private def split(argv : Array(String)) : {Array(String), Array(String)}

@@ -67,6 +67,11 @@ module SSHBridge
       @shares[name]? || raise Error.new("no share '#{name}'.#{Format.suggest(name, @shares.keys)}".rchop('.'))
     end
 
+    # Returns the share whose directory is *path* or contains it.
+    def containing(path : Path) : Share?
+      @shares.each_value.find { |share| path == share.root || path.parents.includes?(share.root) }
+    end
+
     # Returns the share other than *name* whose directory contains *root*,
     # lies inside it or is it.
     def overlapping(name : String, root : Path) : Share?

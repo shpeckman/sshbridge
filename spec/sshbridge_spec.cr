@@ -485,9 +485,9 @@ describe SSHBridge::CLI do
 
   it "prints a usage line per action" do
     share = SSHBridge::CLI.find("share").not_nil!
-    share.usage_line("sync").should eq("sshbridge share sync NAME [PEER]")
+    share.usage_line("sync").should eq("sshbridge share sync [NAME] [PEER]")
     share.usage_line("list").should eq("sshbridge share [list] [--json]")
-    share.help.should contain("       sshbridge share add [-n NAME] [-m] DIR PEER...")
+    share.help.should contain("       sshbridge share add [-n NAME] [-m] [DIR] [PEER...]")
     SSHBridge::CLI.find("dock").not_nil!.choices.should eq(%w(open run read interrupt close))
   end
 end
@@ -546,7 +546,7 @@ describe SSHBridge::Completion do
   it "describes candidates after a tab" do
     SpecEnv.with_temp_home do
       SSHBridge::Completion.candidates("sshbridge sta").map(&.to_s).should eq(["status\tShow daemon and peer status"])
-      SSHBridge::Completion.candidates("sshbridge share a").first.description.should eq("[-n NAME] [-m] DIR PEER...")
+      SSHBridge::Completion.candidates("sshbridge share a").first.description.should eq("[-n NAME] [-m] [DIR] [PEER...]")
       SSHBridge::Completion.candidates("sshbridge input switch l").first.description.should eq("this machine")
     end
   end
@@ -554,5 +554,17 @@ describe SSHBridge::Completion do
   it "returns a script per shell" do
     SSHBridge::Completion.script("fish").should contain("__complete")
     expect_raises(SSHBridge::UsageError) { SSHBridge::Completion.script("tcsh") }
+  end
+end
+
+describe SSHBridge::PeerStore do
+  it "defaults to the only peer, else the configured one" do
+    store = SSHBridge::PeerStore.new
+    store.add(sample_peer)
+    store.default(nil).should eq("mainframe")
+    store.add(sample_peer("desk", "192.168.0.43"))
+    store.default("desk").should eq("desk")
+    expect_raises(SSHBridge::Error, /which peer\? mainframe, desk/) { store.default(nil) }
+    expect_raises(SSHBridge::Error, /not paired/) { store.default("laptop") }
   end
 end

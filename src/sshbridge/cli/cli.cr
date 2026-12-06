@@ -8,7 +8,8 @@ module SSHBridge
 
     TO       = Flag.new('t', "to", "DIR", "Destination directory (default: inbox)", Arg::LocalPath)
     ALL      = Flag.new('a', "all", nil, "Include .gitignored files")
-    WAIT     = Flag.new('w', "wait", nil, "Follow the job until it ends")
+    WAIT     = Flag.new('w', "wait", nil, "Follow the job until it ends (default on a terminal)")
+    DETACH   = Flag.new('d', "detach", nil, "Queue the job and return (default without a terminal)")
     FORCE    = Flag.new('f', "force", nil, "Proceed while jobs are active")
     JSON_    = Flag.new(nil, "json", nil, "Print JSON")
     JOB_JSON = Flag.new(nil, "json", nil, "Print the job as JSON (with --wait: when done)")
@@ -47,8 +48,9 @@ module SSHBridge
         notes: "Without PEER, waits for a pairing request.",
         args: [Arg::Target], examples: ["sshbridge pair            # on one machine", "sshbridge pair mainframe  # on the other"]) { |inv| CLI.pair(inv.args.first?) },
       Command.new("unpair", "PEER", "Forget a peer", 1, 1, group: Group::Peers, notes: "Also revokes its access here; run it on both machines.", args: [Arg::Peer]) { |inv| CLI.unpair(inv.args.first) },
-      Command.new("connect", "PEER", "Open a shell on PEER", 1, 1, group: Group::Peers, notes: "Also: sshbridge PEER",
-        args: [Arg::Peer]) { |inv| CLI.connect(inv.args.first) },
+      Command.new("connect", "[PEER]", "Open a shell on PEER", 1, 1, group: Group::Peers,
+        notes: "Starts in this directory's counterpart below the peer's home, when it exists. Also: sshbridge PEER",
+        args: [Arg::Peer], peer: true) { |inv| CLI.connect(inv.args.first) },
       Command.new("login", "[-l] PEER", "Log into PEER's desktop", 1, 1, group: Group::Peers,
         notes: "Passes its login screen; needs sudo on PEER.",
         flags: [Flag.new('l', "lock", nil, "Lock the screen afterwards")], args: [Arg::Peer],
@@ -56,43 +58,48 @@ module SSHBridge
       Command.new("reboot", "[-n] PEER", "Reboot PEER and wait", 1, 1, group: Group::Peers, notes: "Needs sudo on PEER.",
         flags: [Flag.new('n', "no-wait", nil, "Return once the reboot starts")], args: [Arg::Peer],
         examples: ["sshbridge reboot mainframe && sshbridge login mainframe"]) { |inv| CLI.reboot(inv.args.first, !inv.flag?("no-wait")) },
-      Command.new("run", "[-d [--json]] PEER CMD...", "Run a command on PEER", 2, nil, group: Group::Remote, notes: "Flags after CMD belong to CMD.",
+      Command.new("run", "[-d [--json]] [PEER] CMD...", "Run a command on PEER", 2, nil, group: Group::Remote, notes: "Flags after CMD belong to CMD.",
         flags: [Flag.new('d', "detach", nil, "Run as a background job"),
-                Flag.new(nil, "json", nil, "Print the job as JSON (with --detach)")], args: [Arg::Peer, Arg::Text], passthrough: 1,
-        examples: ["sshbridge run mainframe df -h", "sshbridge run mainframe -d make -j8"]) { |inv| CLI.run_remote(inv.args.first, inv.args[1..], inv.flag?("detach"), inv.flag?("json")) },
-      Command.new("dock", "[ACTION] PEER [ARGS...]", "Shell on PEER in a docked kitty window", 1, nil, group: Group::Remote,
+                Flag.new(nil, "json", nil, "Print the job as JSON (with --detach)")], args: [Arg::Peer, Arg::Text], passthrough: 1, peer: true,
+        examples: ["sshbridge run df -h", "sshbridge run mainframe -d make -j8"]) { |inv| CLI.run_remote(inv.args.first, inv.args[1..], inv.flag?("detach"), inv.flag?("json")) },
+      Command.new("dock", "[ACTION] [PEER] [ARGS...]", "Shell on PEER in a docked kitty window", 1, nil, group: Group::Remote,
         notes: "The window opens below this one; run, read, interrupt and close drive it.",
-        flags: [Flag.new('T', "timeout", "SECONDS", "Seconds run waits for CMD (default: 60)")], args: [Arg::Choice], passthrough: 2, default: "open",
-        actions: [Action.new("open", "PEER [DIR]", [Arg::Peer, Arg::Text, Arg::None]),
-                  Action.new("run", "[-T SECONDS] PEER CMD...", [Arg::Peer, Arg::Text]),
-                  Action.new("read", "PEER", [Arg::Peer, Arg::None]),
-                  Action.new("interrupt", "PEER", [Arg::Peer, Arg::None]),
-                  Action.new("close", "PEER", [Arg::Peer, Arg::None])],
-        examples: ["sshbridge dock mainframe", "sshbridge dock mainframe ~/src/app", "sshbridge dock run mainframe make -j8", "sshbridge dock read mainframe", "sshbridge dock close mainframe"]) { |inv| CLI.dock(inv.args, inv.value("timeout")) },
-      Command.new("cp", "[-a] [-w] [--json] SOURCE... DEST", "Copy files, scp style", 2, nil, group: Group::Files, notes: "PEER:PATH marks the remote side; PEER: alone is its inbox.",
-        flags: [ALL, WAIT, JOB_JSON], args: [Arg::Location],
-        examples: ["sshbridge cp report.pdf mainframe:     # to the peer's inbox", "sshbridge cp mainframe:logs/ .", "sshbridge cp -w a.iso b.iso mainframe:/srv/iso/"]) { |inv| CLI.copy(inv.args, inv.flag?("wait"), inv.flag?("all"), inv.flag?("json")) },
-      Command.new("send", "PEER PATH... [-t DIR] [-a] [-w] [--json]", "Queue an upload to PEER", 2, nil, group: Group::Files,
-        flags: [Flag.new('t', "to", "DIR", "Destination directory on PEER (default: inbox)", Arg::RemotePath), ALL, WAIT, JOB_JSON], args: [Arg::Peer, Arg::LocalPath],
-        examples: ["sshbridge send mainframe photos/ -t Pictures", "sshbridge send -w mainframe big.iso"]) { |inv| CLI.send(inv.args.first, inv.args[1..], inv.value("to"), inv.flag?("wait"), inv.flag?("all"), inv.flag?("json")) },
-      Command.new("get", "PEER PATH... [-t DIR] [-a] [-w] [--json]", "Queue a download from PEER", 2, nil, group: Group::Files,
-        flags: [TO, ALL, WAIT, JOB_JSON], args: [Arg::Peer, Arg::RemotePath],
-        examples: ["sshbridge get mainframe notes.txt", "sshbridge get mainframe logs/ -t /tmp -w"]) { |inv| CLI.get(inv.args.first, inv.args[1..], inv.value("to"), inv.flag?("wait"), inv.flag?("all"), inv.flag?("json")) },
-      Command.new("clipboard", "push|pull PEER", "Push or pull clipboard files", 2, 2, group: Group::Files,
+        flags: [Flag.new('T', "timeout", "SECONDS", "Seconds run waits for CMD (default: 60)")], args: [Arg::Choice], passthrough: 2, default: "open", peer: true,
+        actions: [Action.new("open", "[PEER] [DIR]", [Arg::Peer, Arg::Text, Arg::None]),
+                  Action.new("run", "[-T SECONDS] [PEER] CMD...", [Arg::Peer, Arg::Text]),
+                  Action.new("read", "[PEER]", [Arg::Peer, Arg::None]),
+                  Action.new("interrupt", "[PEER]", [Arg::Peer, Arg::None]),
+                  Action.new("close", "[PEER]", [Arg::Peer, Arg::None])],
+        examples: ["sshbridge dock", "sshbridge dock mainframe ~/src/app", "sshbridge dock run make -j8", "sshbridge dock read", "sshbridge dock close"]) { |inv| CLI.dock(inv.args, inv.value("timeout")) },
+      Command.new("cp", "[-a] [-d|-w] [--json] SOURCE... DEST", "Copy files, scp style", 2, nil, group: Group::Files,
+        notes: "PEER:PATH marks the remote side; PEER: alone is its inbox; :PATH uses the default peer.",
+        flags: [ALL, DETACH, WAIT, JOB_JSON], args: [Arg::Location],
+        examples: ["sshbridge cp report.pdf :     # to the peer's inbox", "sshbridge cp mainframe:logs/ .", "sshbridge cp -d a.iso b.iso :/srv/iso/"]) { |inv| CLI.copy(inv.args, follow?(inv), inv.flag?("all"), inv.flag?("json")) },
+      Command.new("send", "[PEER] [PATH...] [-t DIR] [-a] [-d|-w] [--json]", "Upload to PEER", 1, nil, group: Group::Files,
+        notes: "Without PATH, sends this directory to the same place below the peer's home.",
+        flags: [Flag.new('t', "to", "DIR", "Destination directory on PEER (default: inbox)", Arg::RemotePath), ALL, DETACH, WAIT, JOB_JSON], args: [Arg::Peer, Arg::LocalPath], peer: true,
+        examples: ["sshbridge send photos/ -t Pictures", "sshbridge send     # this directory", "sshbridge send -d mainframe big.iso"]) { |inv| CLI.send(inv.args.first, inv.args[1..], inv.value("to"), follow?(inv), inv.flag?("all"), inv.flag?("json")) },
+      Command.new("get", "[PEER] [PATH...] [-t DIR] [-a] [-d|-w] [--json]", "Download from PEER", 1, nil, group: Group::Files,
+        notes: "Without PATH, fetches the peer's copy of this directory (same place below its home).",
+        flags: [TO, ALL, DETACH, WAIT, JOB_JSON], args: [Arg::Peer, Arg::RemotePath], peer: true,
+        examples: ["sshbridge get notes.txt", "sshbridge get     # this directory", "sshbridge get mainframe logs/ -t /tmp -d"]) { |inv| CLI.get(inv.args.first, inv.args[1..], inv.value("to"), follow?(inv), inv.flag?("all"), inv.flag?("json")) },
+      Command.new("clipboard", "push|pull [PEER]", "Push or pull clipboard files", 2, 2, group: Group::Files,
         notes: "push copies this clipboard's files to PEER; pull copies PEER's here.",
-        args: [Arg::Choice],
-        actions: [Action.new("push", "PEER", [Arg::Peer, Arg::None]), Action.new("pull", "PEER", [Arg::Peer, Arg::None])],
-        examples: ["sshbridge clipboard push mainframe", "sshbridge clipboard pull mainframe"]) { |inv| CLI.clipboard(inv.args[0], inv.args[1]) },
+        args: [Arg::Choice], peer: true,
+        actions: [Action.new("push", "[PEER]", [Arg::Peer, Arg::None]), Action.new("pull", "[PEER]", [Arg::Peer, Arg::None])],
+        examples: ["sshbridge clipboard push", "sshbridge clipboard pull mainframe"]) { |inv| CLI.clipboard(inv.args[0], inv.args[1]) },
       Command.new("share", "[ACTION] [ARGS...]", "Sync a directory with peers", 0, nil, group: Group::Files,
         flags: [Flag.new('n', "name", "NAME", "Share name (default: directory name)"),
                 Flag.new('m', "manual", nil, "Sync only on 'share sync' or peer sync"), JSON_],
         args: [Arg::Choice], default: "list",
         actions: [Action.new("list", "[--json]", [Arg::None]),
-                  Action.new("add", "[-n NAME] [-m] DIR PEER...", [Arg::LocalPath, Arg::Peer]),
-                  Action.new("remove", "NAME [PEER...]", [Arg::Share, Arg::Peer]),
-                  Action.new("sync", "NAME [PEER]", [Arg::Share, Arg::Peer, Arg::None])],
-        examples: ["sshbridge share add ~/src/proj mainframe     # then on mainframe: sshbridge share add ~/work/proj fedora-laptop",
-                   "sshbridge share", "sshbridge share sync proj", "sshbridge share remove proj mainframe"]) { |inv| CLI.share(inv.args, inv.value("name"), inv.flag?("manual"), inv.flag?("json")) },
+                  Action.new("add", "[-n NAME] [-m] [DIR] [PEER...]", [Arg::LocalPath, Arg::Peer]),
+                  Action.new("remove", "[NAME] [PEER...]", [Arg::Share, Arg::Peer]),
+                  Action.new("sync", "[NAME] [PEER]", [Arg::Share, Arg::Peer, Arg::None])],
+        notes: "DIR defaults to this directory, PEER... to every paired peer, NAME to the share holding this directory\n(sync without one: every share).",
+        examples: ["sshbridge share add     # this directory, every peer",
+                   "sshbridge share add ~/src/proj mainframe     # then on mainframe: sshbridge share add ~/work/proj fedora-laptop",
+                   "sshbridge share", "sshbridge share sync", "sshbridge share remove proj mainframe"]) { |inv| CLI.share(inv.args, inv.value("name"), inv.flag?("manual"), inv.flag?("json")) },
       Command.new("jobs", "[--json]", "List jobs", group: Group::Jobs, flags: [JSON_]) { |inv| CLI.jobs(inv.flag?("json")) },
       Command.new("watch", "[ID]", "Follow a job", 0, 1, group: Group::Jobs,
         notes: "Without ID: the newest active job, else the newest job.",
@@ -187,7 +194,8 @@ module SSHBridge
             io << '\n'
           end
         end
-        io << '\n' << Format.dim("Run 'sshbridge help COMMAND' or 'sshbridge COMMAND --help' for options and examples.", color) << '\n'
+        io << '\n' << Format.dim("PEER may be left out: it is then the only paired peer, or 'peer:' in config.yml.", color) << '\n'
+        io << Format.dim("Run 'sshbridge help COMMAND' or 'sshbridge COMMAND --help' for options and examples.", color) << '\n'
       end
     end
 
@@ -258,15 +266,24 @@ module SSHBridge
         raise UsageError.new("unexpected argument '#{args.first}'", "share", action) unless args.empty?
         share_list(json)
       when "add"
-        raise UsageError.new("missing argument", "share", action) if args.size < 2
-        share_add(args.first, args[1..], name, manual)
+        dir = args.first? && !PeerStore.load[args.first]? ? args.shift : "."
+        share_add(dir, args, name, manual)
       when "remove"
-        raise UsageError.new("missing argument", "share", action) if args.empty?
-        share_remove(args.first, args[1..])
+        share_remove(share_name(args) || raise(Error.new("#{Dir.current} is in no share; name one (sshbridge share)")), args)
       when "sync"
-        raise UsageError.new(args.empty? ? "missing argument" : "too many arguments", "share", action) unless args.size.in?(1, 2)
-        share_sync(args.first, args[1]?)
+        target = share_name(args)
+        raise UsageError.new("too many arguments", "share", action) if args.size > 1
+        target ? share_sync(target, args.first?) : share_sync_all(args.first?)
       end
+    end
+
+    # Takes the share name off *args* when it names a share; else returns the
+    # share holding the current directory, or nil.
+    private def share_name(args : Array(String)) : String?
+      shares = ShareStore.load
+      return args.shift if args.first?.try { |word| shares[word]? }
+      shares.containing(Path[Dir.current])
+        .try(&.name)
     end
 
     # Runs one step of a peer's share sync; the peer calls it over ssh.
@@ -293,7 +310,7 @@ module SSHBridge
       reply = Control.request("share_list")
       return puts reply.strip if json
       shares = Array(ShareStatus).from_json(reply)
-      return puts "No shares. Share a directory: sshbridge share add DIR PEER" if shares.empty?
+      return puts "No shares. Share a directory: sshbridge share add [DIR] [PEER...]" if shares.empty?
       now = Time.utc
       rows = shares.flat_map do |share|
         share.peers.map do |link|
@@ -315,7 +332,8 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
         raise Error.new("invalid share name '#{name}'; use lowercase letters, digits, '.', '_' and '-', or pass --name")
       end
       paired = PeerStore.load
-      peers = names.map { |peer| paired.fetch(peer).name }.uniq
+      peers = names.empty? ? paired.peers.keys : names.map { |peer| paired.fetch(peer).name }.uniq
+      raise Error.new("no paired peers; pair first: sshbridge pair") if peers.empty?
       shares = ShareStore.load
       shares.overlapping(name, root).try { |other| raise Error.new("#{root} overlaps share '#{other.name}' (#{other.path})") }
       if existing = shares[name]?
@@ -354,6 +372,23 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       results = Hash(String, String).from_json(Control.request("share_sync", name: name, peer: peer))
       results.each { |target, result| puts "#{target}: #{result}" }
       exit 1 if results.values.any?(&.starts_with?("failed"))
+    end
+
+    # Syncs every share (with *peer* only, when given) and prints one line
+    # per share and peer.
+    private def share_sync_all(peer : String?) : Nil
+      shares = ShareStore.load.shares.values
+      shares.select!(&.peers.includes?(peer)) if peer
+      return puts "No shares to sync." if shares.empty?
+      failed = false
+      shares.each do |share|
+        results = Hash(String, String).from_json(Control.request("share_sync", name: share.name, peer: peer))
+        results.each do |target, result|
+          puts "#{share.name} with #{target}: #{result}"
+          failed ||= result.starts_with?("failed")
+        end
+      end
+      exit 1 if failed
     end
 
     # Hands an event a peer's daemon sent over ssh to the local daemon.
@@ -440,8 +475,13 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       reload
     end
 
+    # Opens a shell on *name*, in the peer's copy of the current directory when
+    # it has one.
     def connect(name : String) : NoReturn
       PeerStore.load.fetch(name)
+      if dir = SSH.here
+        Process.exec("ssh", SSH.args("-t", "--", name, "cd #{SSH.word("~/#{dir}")} 2>/dev/null; exec \"$SHELL\" -l"))
+      end
       Process.exec("ssh", SSH.args("--", name))
     end
 
@@ -470,7 +510,7 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       raise UsageError.new("too many arguments", "dock", action) if action != "run" && args.size > (action == "open" ? 1 : 0)
       PeerStore.load.fetch(name)
       case action
-      when "open"      then puts "dock #{Dock.open(name, args.first?)}: #{name}"
+      when "open"      then puts "dock #{args.first?.try { |dir| Dock.open(name, dir) } || Dock.open(name, SSH.here.try { |dir| "~/#{dir}" }, required: false)}: #{name}"
       when "run"       then exit Dock.run(name, args, seconds(timeout))
       when "read"      then print Dock.read(name)
       when "interrupt" then Dock.interrupt(name)
@@ -488,14 +528,32 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       end
     end
 
+    # Whether a transfer blocks until done: `--wait`, or a terminal without
+    # `--detach`.
+    def follow?(invocation : Invocation) : Bool
+      invocation.flag?("wait") || (!invocation.flag?("detach") && STDOUT.tty?)
+    end
+
+    # Without *paths*, sends the current directory to the same place on *name*.
     def send(name : String, paths : Array(String), to : String?, wait : Bool, all : Bool = false, json : Bool = false) : Nil
       PeerStore.load.fetch(name)
+      if paths.empty?
+        here = mirrored("send")
+        paths = [Dir.current]
+        parent = Path[here].parent.to_s
+        to ||= parent == "." ? "~" : "~/#{parent}"
+      end
       paths.each { |path| raise Error.new("#{path}: no such file or directory") unless File.exists?(path) }
       queue(Job.transfer(Job::Kind::Send, name, paths.map { |path| absolute(path) }, SSH.remote_path(to || Config.load.inbox), all), wait, json)
     end
 
+    # Without *paths*, fetches *name*'s copy of the current directory into it.
     def get(name : String, paths : Array(String), to : String?, wait : Bool, all : Bool = false, json : Bool = false) : Nil
       PeerStore.load.fetch(name)
+      if paths.empty?
+        paths = ["~/#{mirrored("get")}"]
+        to ||= Path[Dir.current].parent.to_s
+      end
       destination = to ? absolute(to) : (Path.home / Config.load.inbox).to_s
       queue(Job.transfer(Job::Kind::Get, name, paths.map { |path| SSH.remote_path(path) }, destination, all), wait, json)
     end
@@ -652,6 +710,11 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
     end
 
     # Absolute path that keeps a trailing slash (rsync: copy contents).
+    # The current directory below home, which `send` and `get` mirror.
+    private def mirrored(command : String) : String
+      SSH.here || raise UsageError.new("missing PATH (the current directory is not below home)", command)
+    end
+
     private def absolute(path : String) : String
       full = File.expand_path(path)
       path.ends_with?('/') && !full.ends_with?('/') ? "#{full}/" : full

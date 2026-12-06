@@ -120,3 +120,13 @@ describe SSHBridge::ShareSync::Outcome do
     SSHBridge::ShareSync::Outcome.from_json(outcome.to_json).pushed.should eq 2
   end
 end
+
+describe "SSHBridge::ShareStore#containing" do
+  it "finds the share holding a path" do
+    store = SSHBridge::ShareStore.new
+    store["proj"] = SSHBridge::Share.new("proj", "/home/u/proj", ["mainframe"])
+    store.containing(Path["/home/u/proj"]).try(&.name).should eq("proj")
+    store.containing(Path["/home/u/proj/src/a"]).try(&.name).should eq("proj")
+    store.containing(Path["/home/u/project"]).should be_nil
+  end
+end

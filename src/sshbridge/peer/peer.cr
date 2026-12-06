@@ -58,6 +58,15 @@ module SSHBridge
       @peers[name]? || raise Error.new("'#{name}' is not paired (paired: #{names_list}).#{Format.suggest(name, @peers.keys)} Pair first: sshbridge pair #{name}")
     end
 
+    # Returns the peer a command acts on when none is named: the only paired
+    # peer, else *configured* (`peer:` in config.yml).
+    def default(configured : String? = Config.load.peer) : String
+      return fetch(configured).name if configured
+      return @peers.first_key if @peers.size == 1
+      raise Error.new("no paired peers; pair first: sshbridge pair") if @peers.empty?
+      raise Error.new("which peer? #{names_list} (name one, or set 'peer:' in #{Paths.config_file})")
+    end
+
     def add(peer : Peer) : Nil
       @peers[peer.name] = peer
     end

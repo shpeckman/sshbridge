@@ -12,6 +12,9 @@ manages their SSH keys and connections. Peer names are lowercase hostnames.
 
 - Name the peer and the command before running anything that changes or
   deletes data on a peer.
+- Always pass PEER (and the share NAME, the PATHs) explicitly. The CLI can
+  leave them out, defaulting to the only peer and the current directory, but
+  that breaks once another machine is paired.
 - Never run `sshbridge pair`, `enable`, `disable`, `connect`, `config edit` or
   bare `sshbridge PEER`: they need a human at the terminal.
 - Ask before `sshbridge reboot PEER`, `sshbridge login PEER` (restarts PEER's
@@ -69,7 +72,8 @@ watch, use the dock instead of `run`:
   — scp syntax over rsync. `PEER:` alone is the peer's inbox (`~/Downloads`).
   Remote paths are relative to the remote home. Always pass `-w` so the exit
   status reports the result.
-- `send`/`get` are the same with `PEER PATH... [-t DIR] [-a] [-w]`.
+- `send`/`get` are the same with `PEER PATH... [-t DIR] [-a] [-w]`. Without
+  a terminal they queue the job unless `-w`.
 - Files excluded by the sending side's `.gitignore` are skipped; pass `-a`
   to copy them. An identical active job is reused, not duplicated.
 

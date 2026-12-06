@@ -24,11 +24,11 @@ module SSHBridge
     record Window, id : Int64, at_prompt : Bool, exit_status : Int32
 
     # Opens the dock for *peer*, or reuses the open one, and waits for its
-    # first prompt. With *dir*, changes into it there. Returns the kitty
-    # window id.
-    def open(peer : String, dir : String? = nil) : Int64
+    # first prompt. With *dir*, changes into it there; a missing *dir* raises
+    # unless not *required*. Returns the kitty window id.
+    def open(peer : String, dir : String? = nil, required : Bool = true) : Int64
       id = find(peer).try(&.id) || launch(peer)
-      if dir && execute(peer, SSH.command(["cd", dir], bare: true), READY_WAIT) != 0
+      if dir && execute(peer, SSH.command(["cd", dir], bare: true), READY_WAIT) != 0 && required
         raise Error.new("cannot change to #{SSH.word(dir, bare: true)} on #{peer}")
       end
       id

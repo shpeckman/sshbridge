@@ -17,6 +17,7 @@ module SSHBridge
     getter notifications : Bool = true
     getter max_jobs : Int32 = 2
     getter input : Input::Config? = nil
+    getter peer : String? = nil
 
     def self.load : Config
       path = Paths.config_file
@@ -36,6 +37,7 @@ module SSHBridge
       end
       raise Error.new("config: announce_interval must be positive") unless announce_interval > 0
       raise Error.new("config: max_jobs must be positive") unless max_jobs > 0
+      peer.try { |name| raise Error.new("config: invalid peer #{name.inspect}") unless Valid.name?(name) }
     end
 
     def forwards(peer : String) : Array(Forward)

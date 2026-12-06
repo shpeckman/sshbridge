@@ -23,7 +23,7 @@ module SSHBridge
         Plan.new(Job::Kind::Send, peer, sources, path.presence)
       else
         remotes = sources.map do |source|
-          remote(source) || raise UsageError.new("'#{source}' is local and so is '#{destination}'; mark the remote side as PEER:PATH", "cp")
+          remote(source) || raise UsageError.new("'#{source}' is local and so is '#{destination}'; mark the remote side as PEER:PATH or :PATH", "cp")
         end
         peers = remotes.map(&.[0]).uniq
         raise UsageError.new("all sources must come from one peer (got #{peers.join(", ")})", "cp") if peers.size > 1
@@ -34,9 +34,11 @@ module SSHBridge
       end
     end
 
-    # Returns {peer, path} when *argument* is `PEER:PATH`. Paths with a slash
-    # before the colon (`./a:b`, `/x:y`) stay local, as with scp.
+    # Returns {peer, path} when *argument* is `PEER:PATH`, or `:PATH` for the
+    # default peer. Paths with a slash before the colon (`./a:b`, `/x:y`) stay
+    # local, as with scp.
     def remote(argument : String) : {String, String}?
+      return {PeerStore.load.default, argument[1..]} if argument.starts_with?(':')
       match = REMOTE.match(argument) || return
       {match[1], match[2]}
     end

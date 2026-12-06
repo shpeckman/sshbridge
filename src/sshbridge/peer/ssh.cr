@@ -50,10 +50,17 @@ module SSHBridge
       "'#{word.gsub(/['\\]/) { |char| char == "'" ? %('"'"') : %('"\\\\"') }}'"
     end
 
+    # Returns the current directory below the home directory, or nil when it
+    # is the home itself or outside it: the place `connect`, `dock`, `send`
+    # and `get` mirror on the peer.
+    def here : String?
+      in_home(Dir.current).presence
+    end
+
     # Returns the part of *path* below the home directory, "" for the home
     # itself, or nil when *path* is not in it. Both `~` and the local home
     # count: the caller's shell expands `~` to this machine's home.
-    private def in_home(path : String) : String?
+    def in_home(path : String) : String?
       return "" if path == "~"
       return path[2..] if path.starts_with?("~/")
       home = Path.home.to_s.rchop('/')

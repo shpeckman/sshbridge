@@ -82,6 +82,11 @@ tailnet address.
 
 ## Commands
 
+`[PEER]` may be left out: commands then use the only paired peer, or `peer:`
+from config.yml when several are paired (otherwise they ask `which peer?`).
+A first word that names a paired peer is always taken as PEER; write
+`./mainframe` for a file of that name.
+
 | Command | Does |
 | --- | --- |
 | `sshbridge enable [-l\|--linger] [-i\|--input]` | Sets up service, sshd, firewall (see Install); with `--input` or an `input:` section also input device access (see Input sharing) |
@@ -91,17 +96,17 @@ tailnet address.
 | `sshbridge status [-p\|--paired] [--json]` | Daemon uptime, service and sshd state, every discovered or paired peer: route (`lan`, `tailnet` or `offline`), address, link state, latency; a peer's last error appears on a line under it. `--paired` lists paired peers with login, Tailscale address and pairing date |
 | `sshbridge pair [PEER\|IP]` | Waits for a request, or pairs with PEER |
 | `sshbridge unpair PEER` | Revokes PEER's key and forgets it (run on both sides) |
-| `sshbridge connect PEER` / `sshbridge PEER` | Interactive shell on PEER. Command names win over peer names |
+| `sshbridge connect [PEER]` / `sshbridge PEER` | Interactive shell on PEER, in its copy of the current directory (same path below home) when it has one. Command names win over peer names |
 | `sshbridge login [-l] PEER` | Logs your user on PEER into its desktop past the login screen; see [Remote login and reboot](#remote-login-and-reboot). `-l`/`--lock` locks the screen once the session is up |
 | `sshbridge reboot [-n] PEER` | Reboots PEER and waits until it answers again (up to 5 minutes); `-n`/`--no-wait` returns once the reboot has started |
-| `sshbridge run [-d [--json]] PEER CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive. `-d`/`--detach` queues it as a background job (no TTY, no stdin; output in the job log) that keeps running on PEER when the connection drops; with `--json` it prints the queued job as JSON. Options after CMD belong to CMD; `--` is optional |
-| `sshbridge dock [open\|run\|read\|interrupt\|close] PEER [DIR \| [-T SECONDS] CMD...]` | Shell on PEER in a kitty window docked below the current one (25% of its height), for watching an agent work; see [Docked shell](#docked-shell). Plain `dock PEER [DIR]` opens it, in DIR when given |
-| `sshbridge cp [-a] [-w] [--json] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side, exactly one side is remote, `PEER:` alone is PEER's inbox. `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
+| `sshbridge run [-d [--json]] [PEER] CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive. `-d`/`--detach` queues it as a background job (no TTY, no stdin; output in the job log) that keeps running on PEER when the connection drops; with `--json` it prints the queued job as JSON. Options after CMD belong to CMD; `--` is optional |
+| `sshbridge dock [open\|run\|read\|interrupt\|close] [PEER] [DIR \| [-T SECONDS] CMD...]` | Shell on PEER in a kitty window docked below the current one (25% of its height), for watching an agent work; see [Docked shell](#docked-shell). Plain `dock [PEER] [DIR]` opens it, in DIR or else the peer's copy of the current directory |
+| `sshbridge cp [-a] [-d\|-w] [--json] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side (`:PATH` for the default peer), exactly one side is remote, `PEER:` or `:` alone is PEER's inbox. On a terminal it follows the job (`-d`/`--detach` returns at once); without one it queues it (`-w`/`--wait` follows). `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
 | `sshbridge input [status\|switch] [--json] [PEER\|local]` | Shows where keyboard and pointer input goes (default), or sends it to the next machine in the cycle, to PEER or back here (see Input sharing) |
 | `sshbridge share [list\|add\|remove\|sync] [--json]` | Keeps a directory in two-way sync with peers; see [Shared directories](#shared-directories) |
-| `sshbridge clipboard push\|pull PEER` | Copies the files on this machine's clipboard to PEER and puts them on PEER's clipboard (push), or the other way round (pull); waits until done |
-| `sshbridge send PEER PATH... [-t DIR] [-a] [-w] [--json]` | Queues a copy of files/directories to DIR on PEER (default: PEER's inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it; `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
-| `sshbridge get PEER PATH... [-t DIR] [-a] [-w] [--json]` | Queues a copy of remote PATHs to local DIR (default: local inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it; `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
+| `sshbridge clipboard push\|pull [PEER]` | Copies the files on this machine's clipboard to PEER and puts them on PEER's clipboard (push), or the other way round (pull); waits until done |
+| `sshbridge send [PEER] [PATH...] [-t DIR] [-a] [-d\|-w] [--json]` | Copies files/directories to DIR on PEER (default: PEER's inbox); without PATH, the current directory to the same place below PEER's home. `-a`/`--all` includes files `.gitignore` excludes; follows the job on a terminal, else queues it (`-d`/`--detach`, `-w`/`--wait` force either); `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
+| `sshbridge get [PEER] [PATH...] [-t DIR] [-a] [-d\|-w] [--json]` | Copies remote PATHs to local DIR (default: local inbox); without PATH, PEER's copy of the current directory into it. `-a`/`--all` includes files `.gitignore` excludes; follows the job on a terminal, else queues it (`-d`/`--detach`, `-w`/`--wait` force either); `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
 | `sshbridge jobs [--json]` | Lists running, queued and recent jobs with progress or outcome |
 | `sshbridge watch [ID]` | Follows a job (default: the newest active one, else the newest): progress for transfers, live output for `run -d`; exits with the job's outcome. Ctrl-C stops watching, not the job |
 | `sshbridge cancel [ID]` | Stops a queued or running job (default on a terminal: the newest active one; without a terminal ID is required) |
@@ -215,19 +220,20 @@ sshbridge completion fish > ~/.config/fish/completions/sshbridge.fish
 
 ## Docked shell
 
-`sshbridge dock PEER` opens a kitty window docked to the bottom edge of the
+`sshbridge dock [PEER]` opens a kitty window docked to the bottom edge of the
 window it runs in, logged into PEER, and prints `dock ID: PEER`. Rerunning it
-reuses the open dock. `sshbridge dock PEER DIR` also changes into DIR there
+reuses the open dock. It changes into PEER's copy of the current directory
+when there is one. `sshbridge dock PEER DIR` changes into DIR instead
 (`~/src/app`, or relative to the remote home); it exits 1 when DIR does not
 exist, leaving the dock open. The dock keeps focus off itself; click it to type. It
 closes with its window, or when its ssh connection ends.
 
-- `dock run PEER CMD...` types CMD into the dock, waits for the next prompt
+- `dock run [PEER] CMD...` types CMD into the dock, waits for the next prompt
   (`-T`/`--timeout`, default 60 s), prints CMD's output and exits with its
   status. When CMD is still running it prints the screen and exits 124; a
   dock that is still busy refuses new commands (exit 1).
-- `dock read PEER` prints the dock's screen; `dock interrupt PEER` sends
-  Ctrl-C; `dock close PEER` closes it.
+- `dock read [PEER]` prints the dock's screen; `dock interrupt [PEER]` sends
+  Ctrl-C; `dock close [PEER]` closes it.
 - CMD follows `run`'s rules: one argument is a shell command line, several
   are quoted where needed.
 
@@ -335,6 +341,7 @@ pair_port: 24802        # TCP
 announce_interval: 5    # seconds; peers go offline after 3 missed beacons
 ssh_port: 22            # port of this machine's sshd, announced to peers
 inbox: Downloads        # default send/get directory, relative to home
+peer: mainframe         # peer used when a command names none (default: the only paired peer)
 max_jobs: 2             # background jobs running at once per peer
 clipboard: true         # mirror the clipboard to connected peers
 notifications: true     # mirror desktop notifications to connected peers
@@ -439,6 +446,7 @@ offline; changes made meanwhile sync once the link is back.
 
 ```sh
 sshbridge share add ~/src/proj mainframe   # appears on mainframe as ~/Shared/proj
+cd ~/src/proj && sshbridge share add       # same, with every paired peer
 ```
 
 The share is named after the directory (lowercase; set it with `-n NAME`).
@@ -453,9 +461,9 @@ directory may not lie inside another share.
 | Command | Does |
 | --- | --- |
 | `sshbridge share [list] [--json]` | Lists shares with each peer's state (`waiting`, `syncing`, `synced`, `offline`, `failed`), the last sync and conflict copies |
-| `sshbridge share add [-n NAME] [-m] DIR PEER...` | Shares DIR with PEERs. `-m`/`--manual`: changes here do not trigger a sync; they sync on `share sync` or when the peer syncs |
-| `sshbridge share remove NAME [PEER...]` | Stops sharing NAME with PEERs (default: all); the files stay |
-| `sshbridge share sync NAME [PEER]` | Syncs now and prints the outcome per peer (`N sent, N received, N moved to trash`); exit 1 when one failed |
+| `sshbridge share add [-n NAME] [-m] [DIR] [PEER...]` | Shares DIR (default: the current directory) with PEERs (default: every paired peer). `-m`/`--manual`: changes here do not trigger a sync; they sync on `share sync` or when the peer syncs |
+| `sshbridge share remove [NAME] [PEER...]` | Stops sharing NAME (default: the share holding the current directory) with PEERs (default: all); the files stay |
+| `sshbridge share sync [NAME] [PEER]` | Syncs NAME now (default: the share holding the current directory, else every share) and prints the outcome per peer (`N sent, N received, N moved to trash`); exit 1 when one failed |
 
 How it syncs:
 
