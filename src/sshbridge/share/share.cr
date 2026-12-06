@@ -17,6 +17,7 @@ module SSHBridge
     getter peers : Array(String)
     # Whether local changes sync as they happen; otherwise only `share sync` does.
     getter? live : Bool = true
+
     def initialize(@name, @path, @peers, @live = true)
     end
 

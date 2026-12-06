@@ -1,6 +1,5 @@
 require "spec"
-require "../src/sshbridge/*"
-require "../src/sshbridge/input/*"
+require "../src/sshbridge/**"
 
 # Redirects HOME and the XDG dirs to a fresh temporary directory per example.
 module SpecEnv

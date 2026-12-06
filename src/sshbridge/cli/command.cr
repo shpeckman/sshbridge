@@ -1,5 +1,5 @@
 require "option_parser"
-require "./version"
+require "../version"
 
 module SSHBridge
   # :nodoc:

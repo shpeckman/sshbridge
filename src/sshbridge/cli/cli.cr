@@ -6,11 +6,11 @@ module SSHBridge
   module CLI
     extend self
 
-    TO    = Flag.new('t', "to", "DIR", "Destination directory (default: inbox)", Arg::LocalPath)
-    ALL   = Flag.new('a', "all", nil, "Include .gitignored files")
-    WAIT  = Flag.new('w', "wait", nil, "Follow the job until it ends")
-    FORCE = Flag.new('f', "force", nil, "Proceed while jobs are active")
-    JSON_ = Flag.new(nil, "json", nil, "Print JSON")
+    TO       = Flag.new('t', "to", "DIR", "Destination directory (default: inbox)", Arg::LocalPath)
+    ALL      = Flag.new('a', "all", nil, "Include .gitignored files")
+    WAIT     = Flag.new('w', "wait", nil, "Follow the job until it ends")
+    FORCE    = Flag.new('f', "force", nil, "Proceed while jobs are active")
+    JSON_    = Flag.new(nil, "json", nil, "Print JSON")
     JOB_JSON = Flag.new(nil, "json", nil, "Print the job as JSON (with --wait: when done)")
 
     COMMANDS = [

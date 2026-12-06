@@ -119,16 +119,16 @@ module SSHBridge
 
     private def complete(kind : CLI::Arg, command : CLI::Command, positionals : Array(String), current : String) : Array(Candidate)
       case kind
-      in .peer?, .target?   then filter(peers, current)
-      in .job?              then filter(jobs, current)
-      in .choice?           then filter(choices(command), current)
-      in .share?            then filter(shares, current)
-      in .machine?          then filter(peers + [Candidate.new("local", "this machine")], current)
-      in .subcommand?       then filter(commands, current)
-      in .local_path?       then [FILES]
-      in .remote_path?      then positionals.first?.try { |peer| remote(peer, current) } || [] of Candidate
-      in .location?         then location(current)
-      in .none?, .text?     then [] of Candidate
+      in .peer?, .target? then filter(peers, current)
+      in .job?            then filter(jobs, current)
+      in .choice?         then filter(choices(command), current)
+      in .share?          then filter(shares, current)
+      in .machine?        then filter(peers + [Candidate.new("local", "this machine")], current)
+      in .subcommand?     then filter(commands, current)
+      in .local_path?     then [FILES]
+      in .remote_path?    then positionals.first?.try { |peer| remote(peer, current) } || [] of Candidate
+      in .location?       then location(current)
+      in .none?, .text?   then [] of Candidate
       end
     end
 

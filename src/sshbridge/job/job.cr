@@ -27,7 +27,7 @@ module SSHBridge
     end
 
     RSYNC = %w(--archive --partial-dir=.sshbridge-partial --mkpath --human-readable --timeout=120
-               --info=progress2 --no-inc-recursive --compress --compress-choice=zstd --compress-level=1)
+      --info=progress2 --no-inc-recursive --compress --compress-choice=zstd --compress-level=1)
     # Skips what the sending side's .gitignore files exclude.
     GITIGNORE = "--filter=:- .gitignore"
     # Consecutive attempts without progress before a dropped job fails.

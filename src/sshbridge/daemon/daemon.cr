@@ -59,7 +59,7 @@ module SSHBridge
       when "share_offer"
         @shares.offered(request["name"].as_s, request["peer"].as_s)
         {ok: true}.to_json
-      else                     raise Error.new("unknown command '#{command}'")
+      else raise Error.new("unknown command '#{command}'")
       end
     end
 

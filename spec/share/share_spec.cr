@@ -1,4 +1,4 @@
-require "./spec_helper"
+require "../spec_helper"
 
 private def write(root : Path, relative : String, content : String) : Nil
   path = root / relative

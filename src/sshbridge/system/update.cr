@@ -6,7 +6,7 @@ module SSHBridge
     extend self
 
     # Checkout this binary was compiled from.
-    SOURCE = Path[{{ __DIR__ }}, "..", ".."].normalize
+    SOURCE = Path[{{ __DIR__ }}, "..", "..", ".."].normalize
 
     # Returns the version installed afterwards.
     def run : String

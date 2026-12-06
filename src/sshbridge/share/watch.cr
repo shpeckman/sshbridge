@@ -8,15 +8,15 @@ module SSHBridge
   # sshbridge never syncs (`.git`, the trash, partial transfers) are not
   # watched.
   private class ShareWatch
-    NONBLOCK = 0o4000
-    CLOEXEC  = 0o2000000
-    ATTRIB   = 0x4_u32
-    WRITTEN  = 0x8_u32
-    MOVED    = 0xc0_u32
-    CREATE   = 0x100_u32
-    DELETE   = 0x200_u32
-    OVERFLOW = 0x4000_u32
-    IGNORED  = 0x8000_u32
+    NONBLOCK =         0o4000
+    CLOEXEC  =      0o2000000
+    ATTRIB   =        0x4_u32
+    WRITTEN  =        0x8_u32
+    MOVED    =       0xc0_u32
+    CREATE   =      0x100_u32
+    DELETE   =      0x200_u32
+    OVERFLOW =     0x4000_u32
+    IGNORED  =     0x8000_u32
     ONLY_DIR = 0x01000000_u32
     IS_DIR   = 0x40000000_u32
     MASK     = ATTRIB | WRITTEN | MOVED | CREATE | DELETE | ONLY_DIR

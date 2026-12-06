@@ -1,4 +1,3 @@
-require "./sshbridge/*"
-require "./sshbridge/input/*"
+require "./sshbridge/**"
 
 SSHBridge::CLI.run(ARGV)
