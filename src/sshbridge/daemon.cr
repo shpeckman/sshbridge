@@ -8,6 +8,7 @@ module SSHBridge
     @seen = {} of String => Sighting
     @links = {} of String => Link
     @started_at = Time.utc
+    @router : Input::Router? = nil
 
     def initialize
       @config = Config.load
@@ -31,6 +32,7 @@ module SSHBridge
       @queue.start
       spawn watch_routes
       spawn watch_releases
+      start_input
       {Signal::TERM, Signal::INT}.each(&.trap { shutdown(server, discovery) })
       Log.info { "#{@config.name}: up, #{@store.peers.size} paired peer(s)" }
       server.run
@@ -44,11 +46,26 @@ module SSHBridge
       when "submit"
         job, queued = submit(Job.from_json(request["job"].as_s))
         {job: job, queued: queued}.to_json
-      when "jobs"   then @queue.list.to_json
-      when "job"    then job(request["id"].as_i).to_json
-      when "cancel" then @queue.cancel(request["id"].as_i).to_json
-      else               raise Error.new("unknown command '#{command}'")
+      when "jobs"         then @queue.list.to_json
+      when "job"          then job(request["id"].as_i).to_json
+      when "cancel"       then @queue.cancel(request["id"].as_i).to_json
+      when "input_status" then router.request("status")
+      when "input_switch" then router.request("switch", request["target"]?.try(&.as_s?))
+      else                     raise Error.new("unknown command '#{command}'")
       end
+    end
+
+    # Starts sharing input when the config has an `input:` section; config
+    # changes to it apply on restart.
+    private def start_input : Nil
+      config = @config.input || return
+      router = Input::Router.new(config, @store.values.map(&.name)) { |message| @relay.notify("sshbridge input", message) }
+      router.start
+      @router = router
+    end
+
+    private def router : Input::Router
+      @router || raise Error.new("input sharing is off; add 'input: {}' to #{Paths.config_file} and run: sshbridge restart")
     end
 
     private def reload : String

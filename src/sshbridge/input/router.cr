@@ -1,9 +1,9 @@
 module SSHBridge::Input
   # :nodoc:
   #
-  # `peerinput daemon`: captures local input devices and routes them to this
-  # machine or to one peer. A single fiber owns all state and handles
-  # `Message`s; device readers, links, the control socket and timers feed it.
+  # Captures local input devices inside the sshbridge daemon and routes them
+  # to this machine or to one peer. A single fiber owns all state and handles
+  # `Message`s; device readers, links, control requests and timers feed it.
   #
   # Keyboards are grabbed at all times and replayed through a local uinput
   # clone while input is local, so the hotkey never reaches local programs.
@@ -11,7 +11,7 @@ module SSHBridge::Input
   # wait until no key, button or finger is down, at most `SWITCH_DEADLINE`.
   # Links to the configured targets stay open and reconnect with backoff, so a
   # switch only reroutes events.
-  class Daemon
+  class Router
     LOCAL = "local"
 
     TICK            = 1.second
@@ -27,7 +27,7 @@ module SSHBridge::Input
     record LinkUp, link : Link
     record LinkDown, link : Link, reason : String
     record Reconnect, peer : String
-    record Request, data : JSON::Any, reply : Channel(String)
+    record Request, command : String, target : String?, reply : Channel(String)
     record Deadline
     record Tick
     alias Message = Frame | Resync | DeviceGone | LinkUp | LinkDown | Reconnect | Request | Deadline | Tick
@@ -83,23 +83,28 @@ module SSHBridge::Input
     @swallowed = Set(UInt16).new
     @last_scan = Time.instant
 
-    def initialize(@config : Config)
+    # Routes input between this machine and *peers*, the paired peer names;
+    # *notify* shows a desktop notification on this machine.
+    def initialize(@config : Config, @peers : Array(String), &@notify : String ->)
       @hotkey = Hotkey.parse(config.hotkey)
-      @targets = config.target_names
+      @targets = config.targets || peers
     end
 
-    def run : NoReturn
-      server = Control::Server.new(Paths.socket) do |data|
-        reply = Channel(String).new(1)
-        @messages.send(Request.new(data, reply))
-        reply.receive
-      end
-      spawn server.run
+    # Captures the devices, connects to the targets and starts routing.
+    def start : Nil
       spawn ticker
       scan
       @targets.each { |peer| connect(peer) }
       log "started; hotkey #{@config.hotkey} cycles #{cycle.join(" → ")}"
-      loop { handle(@messages.receive) }
+      spawn { loop { handle(@messages.receive) } }
+    end
+
+    # Answers the control *command* `status` or `switch` (to *target*, or the
+    # next one in the cycle) as JSON; a switch is answered once it happens.
+    def request(command : String, target : String? = nil) : String
+      reply = Channel(String).new(1)
+      @messages.send(Request.new(command, target, reply))
+      reply.receive
     end
 
     private def handle(message : Message) : Nil
@@ -110,7 +115,7 @@ module SSHBridge::Input
       in LinkUp     then link_up(message.link)
       in LinkDown   then link_down(message.link, message.reason)
       in Reconnect  then connect(message.peer)
-      in Request    then request(message)
+      in Request    then answer_request(message)
       in Deadline   then try_switch
       in Tick       then tick
       end
@@ -429,13 +434,10 @@ module SSHBridge::Input
 
     # --- control ---
 
-    # Answers a control request; a switch is answered once it happens.
-    private def request(message : Request) : Nil
-      data = message.data
-      reply = case data["cmd"]?.try(&.as_s?)
-              when "ping"   then {ok: true}.to_json
+    private def answer_request(message : Request) : Nil
+      reply = case message.command
               when "status" then status.to_json
-              when "switch" then switch_request(data["target"]?.try(&.as_s?), message.reply)
+              when "switch" then switch_request(message.target, message.reply)
               else               {error: "unknown request"}.to_json
               end
       message.reply.send(reply) if reply
@@ -444,7 +446,7 @@ module SSHBridge::Input
     # Switches to *target*, or to the next target in `#cycle` when nil.
     private def switch_request(target : String?, reply : Channel(String)) : String?
       target ||= next_target
-      unless target == LOCAL || @targets.includes?(target) || Peers.names.includes?(target)
+      unless target == LOCAL || @targets.includes?(target) || @peers.includes?(target)
         return {error: "unknown target '#{target}'; targets: #{cycle.join(", ")}"}.to_json
       end
       return {active: @active}.to_json if target == @active && @pending.nil?
@@ -473,15 +475,12 @@ module SSHBridge::Input
     # --- output ---
 
     private def log(message : String) : Nil
-      STDERR.puts message
+      Log.info { "input: #{message}" }
     end
 
     private def notify(message : String) : Nil
       log message
-      spawn do
-        Process.run("notify-send", ["--app-name=peerinput", "peerinput", message])
-      rescue File::Error | IO::Error
-      end
+      @notify.call(message)
     end
   end
 end

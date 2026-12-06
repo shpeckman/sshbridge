@@ -1,7 +1,7 @@
 module SSHBridge::Input
   # :nodoc:
   #
-  # Byte stream from the capturing machine to `peerinput sink` on a peer.
+  # Byte stream from the capturing machine to `sshbridge input-sink` on a peer.
   # Each frame starts with a kind byte; integers are little-endian.
   #
   #   'D' id:u16 size:u32 json   create device *id* from `Caps` JSON
@@ -14,8 +14,8 @@ module SSHBridge::Input
   # pixels (0 when unknown) and a newline once its terminal is in raw mode,
   # then sends only 'p' bytes.
   module Protocol
-    VERSION = 2
-    NAME    = "peerinput-sink"
+    VERSION = 3
+    NAME    = "sshbridge-input-sink"
     READY   = "#{NAME} #{VERSION}"
 
     DEVICE  = 'D'.ord.to_u8

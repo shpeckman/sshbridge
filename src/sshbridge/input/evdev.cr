@@ -4,9 +4,9 @@ module SSHBridge::Input
   # A local /dev/input/event* device: its capabilities, exclusive grab and
   # event stream.
   class Evdev
-    # Physical path peerinput gives its uinput devices, so they are never
+    # Physical path sshbridge gives its uinput devices, so they are never
     # captured again.
-    PHYS = "peerinput"
+    PHYS = "sshbridge"
 
     getter path : String
     getter caps : Caps
@@ -24,9 +24,9 @@ module SSHBridge::Input
       end
     end
 
-    # Whether peerinput captures this device: a keyboard, pointer or touchpad
+    # Whether sshbridge captures this device: a keyboard, pointer or touchpad
     # whose name contains one of *names* (any when empty) and that is not one
-    # of peerinput's own virtual devices.
+    # of sshbridge's own virtual devices.
     def capture?(names : Array(String)) : Bool
       return false unless @caps.kind
       return false if phys.starts_with?(PHYS)

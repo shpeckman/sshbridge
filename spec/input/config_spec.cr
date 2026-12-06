@@ -1,37 +1,32 @@
 require "../spec_helper"
 
 describe SSHBridge::Input::Config do
-  it "defaults without a file and cycles through all sshbridge peers" do
-    SpecEnv.with_temp_home do |home|
-      SpecEnv.write(home / ".config/sshbridge/peers.json", %([{"name":"mainframe"},{"name":"nas"}]))
-      config = SSHBridge::Input::Config.load
-      config.hotkey.should eq "ctrl+alt+space"
-      config.devices.should be_empty
-      config.target_names.should eq ["mainframe", "nas"]
-    end
+  it "is off without an input section and defaults with an empty one" do
+    SSHBridge::Config.from_yaml("name: alpha").input.should be_nil
+    config = SSHBridge::Config.from_yaml("input: {}").input.not_nil!
+    config.hotkey.should eq "ctrl+alt+space"
+    config.targets.should be_nil
+    config.devices.should be_empty
+    config.scale.should be_empty
   end
 
-  it "reads hotkey, targets and devices" do
-    SpecEnv.with_temp_home do |home|
-      SpecEnv.write(home / ".config/peerinput/config.yml", "hotkey: super+f12\ntargets: [nas]\ndevices: [Touchpad]\nscale: {nas: 1.5}\n")
-      config = SSHBridge::Input::Config.load
-      config.hotkey.should eq "super+f12"
-      config.target_names.should eq ["nas"]
-      config.devices.should eq ["Touchpad"]
-      config.scale.should eq({"nas" => 1.5})
-    end
+  it "reads hotkey, targets, devices and scale" do
+    config = SSHBridge::Config.from_yaml("input:\n  hotkey: super+f12\n  targets: [nas]\n  devices: [Touchpad]\n  scale: {nas: 1.5, mainframe: 2}\n").input.not_nil!
+    config.hotkey.should eq "super+f12"
+    config.targets.should eq ["nas"]
+    config.devices.should eq ["Touchpad"]
+    config.scale.should eq({"nas" => 1.5, "mainframe" => 2.0})
   end
 
-  it "names the file in errors" do
-    SpecEnv.with_temp_home do |home|
-      SpecEnv.write(home / ".config/peerinput/config.yml", "hotkey: space\n")
-      expect_raises(SSHBridge::Error, /config\.yml: hotkey 'space': needs at least one modifier/) { SSHBridge::Input::Config.load }
-      SpecEnv.write(home / ".config/peerinput/config.yml", "targets: [local]\n")
-      expect_raises(SSHBridge::Error, /targets: 'local' is implied/) { SSHBridge::Input::Config.load }
-      SpecEnv.write(home / ".config/peerinput/config.yml", "hotkey: [\n")
-      expect_raises(SSHBridge::Error, /config\.yml/) { SSHBridge::Input::Config.load }
-      SpecEnv.write(home / ".config/peerinput/config.yml", "scale: {mainframe: 0}\n")
-      expect_raises(SSHBridge::Error, /scale: mainframe: must be greater than 0/) { SSHBridge::Input::Config.load }
+  it "rejects invalid settings" do
+    expect_raises(SSHBridge::Error, "config: input: hotkey 'space': needs at least one modifier") do
+      SSHBridge::Config.from_yaml("input: {hotkey: space}")
+    end
+    expect_raises(SSHBridge::Error, "config: input: targets: 'local' is implied; list peers only") do
+      SSHBridge::Config.from_yaml("input: {targets: [local]}")
+    end
+    expect_raises(SSHBridge::Error, "config: input: scale: mainframe: must be greater than 0") do
+      SSHBridge::Config.from_yaml("input: {scale: {mainframe: 0}}")
     end
   end
 end

@@ -25,7 +25,7 @@ module SSHBridge::Input
       file.sync = true
       file
     rescue File::AccessDeniedError
-      raise Error.new("cannot open #{PATH} (permission denied); run: peerinput enable")
+      raise Error.new("cannot open #{PATH} (permission denied); run: sshbridge enable")
     end
 
     def write(type : UInt16, code : UInt16, value : Int32) : Nil

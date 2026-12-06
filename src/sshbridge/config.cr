@@ -16,6 +16,7 @@ module SSHBridge
     getter clipboard : Bool = true
     getter notifications : Bool = true
     getter max_jobs : Int32 = 2
+    getter input : Input::Config? = nil
 
     def self.load : Config
       path = Paths.config_file

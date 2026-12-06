@@ -1,7 +1,7 @@
 module SSHBridge::Input
   # :nodoc:
   #
-  # `peerinput sink`: runs on the receiving peer under ssh with a forced
+  # `sshbridge input-sink`: runs on the receiving peer under ssh with a forced
   # terminal (for TCP_NODELAY), replays the frames of `Protocol` through
   # uinput devices and exits when the stream ends or goes silent.
   module Sink

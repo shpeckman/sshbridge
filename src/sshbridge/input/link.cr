@@ -1,8 +1,8 @@
 module SSHBridge::Input
   # :nodoc:
   #
-  # An ssh connection to `peerinput sink` on one peer. Reports `Daemon::LinkUp`
-  # once the sink is ready and `Daemon::LinkDown` when the connection ends on
+  # An ssh connection to `sshbridge input-sink` on one peer. Reports `Router::LinkUp`
+  # once the sink is ready and `Router::LinkDown` when the connection ends on
   # its own; `#close` ends it without a report.
   class Link
     enum State
@@ -24,7 +24,7 @@ module SSHBridge::Input
     @output = Channel(Bytes).new(QUEUE)
     @process : Process? = nil
 
-    def initialize(@peer : String, @messages : Channel(Daemon::Message))
+    def initialize(@peer : String, @messages : Channel(Router::Message))
       spawn run
       spawn timeout
     end
@@ -64,13 +64,13 @@ module SSHBridge::Input
       end
       if line && (words = line.split) && words[0..1].join(' ') != Protocol::READY
         process.terminate rescue nil
-        return finish("#{@peer} runs another peerinput version (#{words[0..1].join(' ')}, need #{Protocol::READY}); update it there")
+        return finish("#{@peer} runs another sshbridge input version (#{words[0..1].join(' ')}, need #{Protocol::READY}); update it there")
       end
       if line && @state.connecting?
         @screen = line.split[2]?.try(&.to_i?).try { |width| width > 0 ? width : nil }
         @state = State::Ready
         @last_pong = Time.instant
-        @messages.send(Daemon::LinkUp.new(self))
+        @messages.send(Router::LinkUp.new(self))
         spawn write(process.input)
         noise = IO::Memory.new
         while byte = output.read_byte
@@ -100,7 +100,7 @@ module SSHBridge::Input
     private def finish(reason : String) : Nil
       return if @state.closed?
       close
-      @messages.send(Daemon::LinkDown.new(self, reason))
+      @messages.send(Router::LinkDown.new(self, reason))
     end
 
     private def reason(text : Array(String), stderr : String) : String
@@ -115,7 +115,7 @@ module SSHBridge::Input
       ["-F", Paths.ssh_config.to_s, "-tt", "-e", "none",
        "-o", "BatchMode=yes", "-o", "ControlPath=none", "-o", "ConnectTimeout=5",
        "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=3",
-       @peer, "peerinput", "sink"]
+       @peer, "sshbridge", "input-sink"]
     end
   end
 end

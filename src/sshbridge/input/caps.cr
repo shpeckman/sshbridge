@@ -43,7 +43,7 @@ module SSHBridge::Input
       @codes[type]?.try(&.includes?(code.to_u16)) || false
     end
 
-    # The device class peerinput captures it as, or nil for other devices
+    # The device class sshbridge captures it as, or nil for other devices
     # (power buttons, lid switches, headsets, touchscreens, ...).
     def kind : Kind?
       return if @props.includes?(Linux::INPUT_PROP_DIRECT)
