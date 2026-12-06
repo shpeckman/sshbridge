@@ -36,7 +36,11 @@ sshbridge enable      # sets up this machine
 - with `--linger`: keeps the daemon running while you are logged out
 
 Steps that need root are listed with their exact commands and run through
-`sudo` only after you answer `y`.
+`sudo` only after you answer `y`. Without a terminal (a coding agent running
+it), sudo asks for your password in a dialog instead (`ksshaskpass` or
+another ssh-askpass helper, or `$SUDO_ASKPASS`); entering it is the
+confirmation. `update`, `login` and `reboot` use the same dialog for their
+sudo password when no terminal is attached.
 
 `sshbridge disable` stops and removes the service and closes 24801/udp and
 24802/tcp again. sshd and port 22 stay as they are. `make uninstall` runs
@@ -246,14 +250,15 @@ when interrupted), so later boots still stop at the login screen. It prints
 (`/etc/plasmalogin.conf`) and sddm (a drop-in in `/etc/sddm.conf.d/`). It
 refuses while another user is logged in on PEER's screen, since restarting the
 display manager would end that session, and reports success when you already
-are. Both need sudo on PEER and a terminal for its password prompt.
+are. Both need sudo on PEER; the password is read on the terminal, or in a
+local dialog without one.
 
 When PEER has a KWallet, `login` asks for your password once, uses it for sudo
 and opens the wallet with it the way a password login would (KWallet's PAM
 hand-off to `ksecretd`), so apps that keep secrets there, such as `gh` and
 Chromium-based browsers, work without an unlock prompt on PEER's screen. The
 password goes to PEER over ssh and is not stored. If the wallet stays locked
-(wrong password, no terminal, a KWallet version with another hand-off), it
+(wrong password, a KWallet version with another hand-off), it
 prints `mainframe: KWallet is still locked; unlock it on mainframe's screen`
 and the login still succeeds.
 

@@ -170,9 +170,16 @@ module SSHBridge
       end
     end
 
+    # Asks y/N on a terminal. Without one, the sudo password dialog is the
+    # confirmation; with no dialog helper the steps are skipped.
     private def confirm_root(steps : Array(Step)) : Bool
       puts "These steps need root:"
       steps.each { |step| step.shell_lines.each { |line| puts "  #{line}" } }
+      if Askpass.needed?
+        return true.tap { puts "Asking for the sudo password in a dialog" } if Askpass.prepare
+        puts "No terminal and no password dialog helper (install ksshaskpass); run this in a terminal"
+        return false
+      end
       print "Run them with sudo? [y/N] "
       STDOUT.flush
       STDIN.gets.try(&.strip.downcase).in?("y", "yes")

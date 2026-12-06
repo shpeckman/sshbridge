@@ -12,9 +12,11 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
   `input:` section in the config it also installs a udev rule for
   `/dev/uinput` and adds the user to the `input` group (log out and back in,
   then `sshbridge restart`). Root steps prompt `y/N` and
-  use sudo; needs a terminal. Rerunning is safe. Undo: `sshbridge disable`.
+  use sudo; without a terminal sudo asks for the password in a dialog on the
+  user's screen (ksshaskpass or another ssh-askpass helper) instead, and
+  without a helper root steps are skipped. Rerunning is safe. Undo: `sshbridge disable`.
 - Update to the newest version: `sshbridge update` (git pull in the checkout the
-  binary was built from, `make install` via sudo, restart; needs a TTY for sudo).
+  binary was built from, `make install` via sudo, restart; without a TTY the sudo password comes from a dialog).
 - Restart after config changes: `sshbridge restart`. `restart` and `update`
   refuse while background jobs are active; pass `--force` to interrupt them.
   `restart` exits 1 with log lines if the daemon does not answer within 5 s.
@@ -34,8 +36,9 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
 the peer's LAN beacon reports another version) or nothing, and
 `sshbridge X is installed; Y is available. Tell the user to run: sshbridge update`
 when the daemon's daily check of the checkout's remote tags found a newer
-release (stored in `~/.local/state/sshbridge/latest`). The update needs sudo
-and a TTY, so the user runs it; on a peer: `ssh -t <peer> sshbridge update`. Claude Code installs it from the
+release (stored in `~/.local/state/sshbridge/latest`). The update needs sudo;
+the user types the password in a dialog, so ask before running it. A peer has no
+dialog over ssh, so there the user runs `ssh -t <peer> sshbridge update`. Claude Code installs it from the
 repository marketplace (`.claude-plugin/marketplace.json`, plugin
 `sshbridge@sshbridge`); Kimi Code with `/plugins install <clone>/agent`.
 `tools/install-plugin.sh` installs or updates the Claude Code plugin from
@@ -108,7 +111,8 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
 
 ## Interactive only
 
-- `sshbridge enable` / `disable` ask before running sudo commands.
+- `sshbridge enable` / `disable` ask before running sudo commands (y/N on a
+  terminal, the sudo password dialog without one).
 - `sshbridge pair [PEER|IP]` needs the daemon running and a human on both machines to compare a
   six-digit code and type `y`. Do not automate it.
 - `sshbridge connect PEER` (or `sshbridge PEER`) opens a shell.
@@ -121,11 +125,11 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
   `PEER: logged in (DESKTOP)`; exit 1 when another user is on PEER's screen,
   the display manager is unsupported or no session appears within 30 s.
   `-l` locks the screen afterwards. Ask the user before running either: they
-  restart PEER or its display manager. Without a terminal sudo runs with `-n`
-  and fails unless PEER allows passwordless sudo. When PEER has a KWallet,
+  restart PEER or its display manager. Without a terminal the password is asked in
+  a dialog on this machine's screen and sent to sudo on PEER over ssh. When PEER has a KWallet,
   `login` asks for the password once (for sudo and to open the wallet) and
   prints `PEER: KWallet is still locked; unlock it on PEER's screen` to stderr
-  when it could not open it (no terminal, wrong password, KWallet change);
+  when it could not open it (wrong password, KWallet change);
   the login still succeeds.
 - `sshbridge config edit` opens an editor and asks before restarting.
 

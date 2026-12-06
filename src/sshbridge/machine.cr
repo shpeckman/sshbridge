@@ -169,8 +169,7 @@ module SSHBridge
     # asks for the password once, for sudo and to open the wallet.
     def login(peer : String, lock : Bool) : NoReturn
       command = ["sh", "-c", LOGIN_SCRIPT, "sh", peer, lock ? "1" : "0"]
-      if terminal? && (salt = wallet_salt(peer))
-        password = ask_password(peer)
+      if (salt = wallet_salt(peer)) && (password = ask_password(peer))
         key = OpenSSL::PKCS5.pbkdf2_hmac(password, salt, WALLET_ITERATIONS, OpenSSL::Algorithm::SHA512, WALLET_KEY_SIZE)
         exit sudo(peer, command << "1", "#{password}\n#{password}\nkey:#{key.hexstring}\n")
       end
@@ -219,8 +218,13 @@ module SSHBridge
       Base64.decode(output.to_s.strip) if status.success? && !output.empty?
     end
 
-    private def ask_password(peer : String) : String
-      STDERR.print "password on #{peer} (sudo and KWallet): "
+    # Reads the password on the terminal, or in a dialog without one; nil
+    # when neither is available.
+    private def ask_password(peer : String, purpose = "sudo and KWallet") : String?
+      unless terminal?
+        return Askpass.ask("sshbridge: password on #{peer} (#{purpose})").try { |password| password.presence || raise Error.new("no password given") }
+      end
+      STDERR.print "password on #{peer} (#{purpose}): "
       password = STDIN.noecho(&.gets)
       STDERR.puts
       password.presence || raise Error.new("no password given")
@@ -228,8 +232,9 @@ module SSHBridge
 
     # Runs *command* as root on *peer*. With *stdin* (the password line,
     # then the command's input), runs `sudo -S`; otherwise sudo prompts on a
-    # terminal and fails instead of prompting without one.
+    # terminal, or without one the password comes from a local dialog.
     private def sudo(peer : String, command : Array(String), stdin : String? = nil) : Int32
+      stdin ||= ask_password(peer, "sudo").try { |password| "#{password}\n" } unless terminal?
       if stdin
         words = %w(sudo -S -p).push("").concat(command)
         return Process.run("ssh", SSH.args("-T", "--", peer, SSH.command(words)),

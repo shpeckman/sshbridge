@@ -18,6 +18,7 @@ module SSHBridge
         puts "sshbridge #{VERSION} is up to date"
         return
       end
+      Askpass.prepare || raise Error.new("installing needs sudo: run this in a terminal or install ksshaskpass")
       Service.execute(["make", "-C", SOURCE.to_s, "install", "clean"], false)
       Service.restart if File.exists?(Paths.user_unit)
       puts "Updated sshbridge #{VERSION} -> #{latest}"
