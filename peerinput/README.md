@@ -9,7 +9,10 @@ Input travels as raw evdev events over an ssh connection to the peer, where
 `peerinput sink` replays them through uinput devices that copy the originals
 (touchpads included, so the peer's libinput does gestures, tapping and
 scrolling with its own settings). Clipboard sharing is sshbridge's
-(`clipboard:` in its config).
+(`clipboard:` in its config). On every switch peerinput runs
+`sshbridge clipboard pull` for the machine input leaves and
+`sshbridge clipboard push` for the one it goes to, so files copied on one
+machine can be pasted on the other (needs `wl-clipboard` on both).
 
 ## Requirements
 

@@ -28,7 +28,9 @@ mouse to an sshbridge peer (deskflow replacement). Hotkey (default
 - `peerinput switch [PEER|local]` — without an argument, the next target in
   the cycle (like the hotkey). Exits when the switch happened (waits for
   the link, up to ~10 s, and for all keys to be released, at most 1 s); prints
-  `input goes to X`. Switching takes the user's keyboard away from this
+  `input goes to X`. Each switch also runs `sshbridge clipboard pull` (machine
+  left) and `push` (machine entered) in the background, so copied files follow.
+  Switching takes the user's keyboard away from this
   machine: only do it when the user asks.
 - `peerinput config [path|check]`, `peerinput restart`,
   `peerinput logs [-n LINES] [-f]`, `peerinput help [COMMAND]`.

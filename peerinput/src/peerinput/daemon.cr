@@ -228,14 +228,32 @@ module PeerInput
         else
           @links[@active]?.try(&.send(RELEASE_FRAME))
         end
-        @active = target
+        previous, @active = @active, target
         @devices.each_value do |device|
           device.reset_motion
           grab(device)
         end
         log "input goes to #{target}"
+        carry_clipboard(previous, target)
       end
       answer({active: @active}.to_json)
+    end
+
+    # Moves files copied on the machine input leaves to the one it goes to,
+    # through sshbridge, in the background.
+    private def carry_clipboard(from : String, to : String) : Nil
+      steps = [] of Array(String)
+      steps << ["pull", from] unless from == LOCAL
+      steps << ["push", to] unless to == LOCAL
+      spawn do
+        steps.each do |step|
+          error = IO::Memory.new
+          status = Process.run("sshbridge", ["clipboard"] + step, output: Process::Redirect::Close, error: error)
+          log "clipboard #{step.join(' ')}: #{error.to_s.strip}" unless status.success?
+        end
+      rescue ex : File::Error | IO::Error
+        log "clipboard: #{ex.message}"
+      end
     end
 
     private def grab(device : Device) : Nil
