@@ -44,7 +44,7 @@ lib LibInput
   fun ioctl(fd : Int32, request : UInt64, ...) : Int32
 end
 
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # Event types, codes and ioctl request numbers from linux/input.h and

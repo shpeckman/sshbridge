@@ -1,4 +1,4 @@
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # `peerinput sink`: runs on the receiving peer under ssh with a forced

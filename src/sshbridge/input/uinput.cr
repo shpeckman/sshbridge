@@ -1,4 +1,4 @@
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # A virtual input device created through /dev/uinput from a peer's `Caps`.

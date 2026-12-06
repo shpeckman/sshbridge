@@ -1,4 +1,4 @@
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # Byte stream from the capturing machine to `peerinput sink` on a peer.

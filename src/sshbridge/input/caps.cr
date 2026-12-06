@@ -1,6 +1,6 @@
 require "json"
 
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # What an input device can emit, enough to recreate it with uinput.

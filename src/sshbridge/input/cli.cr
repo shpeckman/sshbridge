@@ -1,6 +1,6 @@
 require "option_parser"
 
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # Command-line entry point.

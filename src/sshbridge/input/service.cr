@@ -1,4 +1,4 @@
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # `enable`, `disable`, `restart` and `logs`: the systemd user service and the

@@ -1,6 +1,6 @@
 require "yaml"
 
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # Settings from ~/.config/peerinput/config.yml; every key is optional.
@@ -10,7 +10,7 @@ module PeerInput
     getter hotkey : String = "ctrl+alt+space"
     getter targets : Array(String)? = nil
     getter devices : Array(String) = [] of String
-    @[YAML::Field(converter: PeerInput::Config::Factors)]
+    @[YAML::Field(converter: Input::Config::Factors)]
     getter scale : Hash(String, Float64) = {} of String => Float64
 
     # :nodoc:

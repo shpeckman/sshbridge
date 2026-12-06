@@ -1,4 +1,4 @@
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # A key combination such as `ctrl+alt+space`: modifiers, then one key.

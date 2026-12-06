@@ -1,4 +1,4 @@
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # `peerinput daemon`: captures local input devices and routes them to this

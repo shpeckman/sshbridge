@@ -1,4 +1,4 @@
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # A local /dev/input/event* device: its capabilities, exclusive grab and

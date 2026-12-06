@@ -1,7 +1,7 @@
 require "json"
 require "socket"
 
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # Line-delimited JSON between the CLI and the daemon over a Unix socket.

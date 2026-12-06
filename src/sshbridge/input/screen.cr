@@ -1,6 +1,6 @@
 require "json"
 
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # Width of this machine's desktop in logical pixels: the span of all enabled

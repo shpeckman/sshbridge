@@ -1,4 +1,4 @@
-module PeerInput
+module SSHBridge::Input
   # :nodoc:
   #
   # An ssh connection to `peerinput sink` on one peer. Reports `Daemon::LinkUp`
