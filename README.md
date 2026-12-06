@@ -87,7 +87,7 @@ tailnet address.
 | `sshbridge enable [-l\|--linger] [-i\|--input]` | Sets up service, sshd, firewall (see Install); with `--input` or an `input:` section also input device access (see Input sharing) |
 | `sshbridge disable` | Removes the service, closes discovery/pairing ports |
 | `sshbridge restart [-f\|--force]` | Checks the config, restarts the service and waits up to 5 s until the daemon answers; on failure prints the last log lines. Refuses while jobs are active unless `--force` |
-| `sshbridge update [-f\|--force]` | Pulls the checkout it was built from, rebuilds and installs (sudo) if the version changed, then restarts the service. Refuses while jobs are active unless `--force`. On a peer: `ssh -t <peer> sshbridge update` |
+| `sshbridge update [-f\|--force]` | Pulls the checkout it was built from, rebuilds and installs (sudo) if the version changed, then restarts the service, then updates each reachable paired peer that runs another version (sudo on the peer: asked on the terminal, or in a dialog here without one). Refuses while jobs are active unless `--force`; exit 1 when a peer failed |
 | `sshbridge status [-p\|--paired] [--json]` | Daemon uptime, service and sshd state, every discovered or paired peer: route (`lan`, `tailnet` or `offline`), address, link state, latency; a peer's last error appears on a line under it. `--paired` lists paired peers with login, Tailscale address and pairing date |
 | `sshbridge pair [PEER\|IP]` | Waits for a request, or pairs with PEER |
 | `sshbridge unpair PEER` | Revokes PEER's key and forgets it (run on both sides) |
@@ -428,17 +428,17 @@ editors, compilers and git work at local disk speed, also while a peer is
 offline; changes made meanwhile sync once the link is back.
 
 ```sh
-# on the laptop
-sshbridge share add ~/src/proj mainframe
-# on mainframe, in the directory of its choice
-sshbridge share add ~/work/proj laptop
+sshbridge share add ~/src/proj mainframe   # appears on mainframe as ~/Shared/proj
 ```
 
-Both machines must add the share under the same name (default: the
-directory's name, lowercase; set it with `-n NAME`) before anything syncs;
-until the peer does, `share add` prints the command to run there and the peer
-gets a desktop notification. Adding a directory that is already shared adds
-peers to it. A share's directory may not lie inside another share.
+The share is named after the directory (lowercase; set it with `-n NAME`).
+The peer takes it into `~/Shared/NAME`, creating that directory, and shows a
+desktop notification; `share add` prints the path per peer. A peer that is
+not reached gets the share on the next sync. When the peer already has a
+share with that name, it keeps its own directory: to use another directory
+than `~/Shared/NAME`, run `share add -n NAME DIR LAPTOP` on the peer first.
+Adding a directory that is already shared adds peers to it. A share's
+directory may not lie inside another share.
 
 | Command | Does |
 | --- | --- |

@@ -17,7 +17,6 @@ module SSHBridge
     getter peers : Array(String)
     # Whether local changes sync as they happen; otherwise only `share sync` does.
     getter? live : Bool = true
-
     def initialize(@name, @path, @peers, @live = true)
     end
 
@@ -65,6 +64,29 @@ module SSHBridge
 
     def fetch(name : String) : Share
       @shares[name]? || raise Error.new("no share '#{name}'.#{Format.suggest(name, @shares.keys)}".rchop('.'))
+    end
+
+    # Returns the share other than *name* whose directory contains *root*,
+    # lies inside it or is it.
+    def overlapping(name : String, root : Path) : Share?
+      @shares.each_value.find do |other|
+        other.name != name && (root == other.root || root.parents.includes?(other.root) || other.root.parents.includes?(root))
+      end
+    end
+
+    # Adds *peer* to share *name*, which *peer* offered; a share this machine
+    # does not have yet goes in ~/Shared/NAME. Returns the share and whether
+    # the store changed.
+    def accept(name : String, peer : String) : {Share, Bool}
+      if share = @shares[name]?
+        return {share, false} if share.peers.includes?(peer)
+        return {@shares[name] = share.with_peers(share.peers + [peer]), true}
+      end
+      raise Error.new("invalid share name '#{name}'") unless Share::NAME.matches?(name)
+      root = Path.home / "Shared" / name
+      overlapping(name, root).try { |other| raise Error.new("#{root} overlaps share '#{other.name}' (#{other.path})") }
+      Dir.mkdir_p(root)
+      {@shares[name] = Share.new(name, root.to_s, [peer]), true}
     end
 
     # Returns share *name*, raising unless it is shared with *peer*.

@@ -20,7 +20,7 @@ module SSHBridge
       Command.new("disable", "", "Stop and remove the service, close discovery/pairing ports") { Service.disable(Config.load) },
       Command.new("restart", "[-f]", "Check the config, restart the service and wait until the daemon is up",
         flags: [FORCE]) { |inv| CLI.restart(inv.flag?("force")) },
-      Command.new("update", "[-f]", "Pull, rebuild and install the newest sshbridge, then restart it",
+      Command.new("update", "[-f]", "Pull, rebuild and install the newest sshbridge, restart it, then update paired peers",
         flags: [FORCE]) { |inv| CLI.update(inv.flag?("force")) },
       Command.new("status", "[-p] [--json]", "Show the daemon, peers, their route and connection health",
         flags: [Flag.new('p', "paired", nil, "List paired peers with their login and pairing date"), JSON_],
@@ -88,6 +88,8 @@ module SSHBridge
       Command.new("context", "", "Print the paired peers as context for a coding agent's session", hidden: true) { CLI.context },
       Command.new("input-sink", "", "Replay input a peer sends over ssh through local virtual devices", hidden: true) { Input::Sink.run },
       Command.new("__wallet", "KEYFILE", "Open KWallet with a PAM key (run by login on the peer)", 1, 1, hidden: true) { |inv| Machine.open_wallet(inv.args.first) },
+      Command.new("__update", "[-f]", "Update this machine only, reading the sudo password from stdin (run by a peer over ssh)",
+        flags: [FORCE], hidden: true) { |inv| CLI.update_here(inv.flag?("force")) },
       Command.new("__share", "ACTION NAME PEER", "Serve a share sync for PEER (run by the peer over ssh)", 3, 3, hidden: true) { |inv| CLI.share_tool(*inv.args.values_at(0, 1, 2)) },
       Command.new("__complete", "LINE", "Print completions for a command line", 1, 1, passthrough: 0, hidden: true) { |inv| puts Completion.candidates(inv.args.first).join('\n') },
     ]
@@ -213,12 +215,13 @@ module SSHBridge
       when "apply"  then ShareTree.apply(ShareStore.load.offered(name, peer).root, Edits.from_json(STDIN))
       when "sync"   then puts Control.request("share_run", name: name, peer: peer)
       when "offer"
-        if ShareStore.load[name]?.try(&.peers.includes?(peer))
-          puts "accepted"
-        else
+        shares = ShareStore.load
+        share, added = shares.accept(name, peer)
+        if added
+          shares.save
           Control.request("share_offer", name: name, peer: peer) rescue nil
-          puts "offered"
         end
+        puts share.path
       else
         raise UsageError.new("unknown action '#{action}'", "__share")
       end
@@ -252,12 +255,7 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       paired = PeerStore.load
       peers = names.map { |peer| paired.fetch(peer).name }.uniq
       shares = ShareStore.load
-      shares.shares.each_value do |other|
-        next if other.name == name
-        if root == other.root || root.parents.includes?(other.root) || other.root.parents.includes?(root)
-          raise Error.new("#{root} overlaps share '#{other.name}' (#{other.path})")
-        end
-      end
+      shares.overlapping(name, root).try { |other| raise Error.new("#{root} overlaps share '#{other.name}' (#{other.path})") }
       if existing = shares[name]?
         raise Error.new("share '#{name}' is #{existing.path}; pick another --name") unless existing.root == root
         peers = existing.peers | peers
@@ -268,17 +266,10 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       me = Config.load.name
       puts "Sharing #{root} as '#{name}' with #{peers.join(", ")}#{manual ? " (manual sync)" : ""}"
       peers.each do |peer|
-        next if offer(name, peer, me)
-        puts "#{peer} has not accepted yet; on #{peer} run: sshbridge share add -n #{name} DIR #{me}"
+        puts "#{peer}: #{ShareSync.tool(peer, "offer", name, me).strip}"
+      rescue ex : Error
+        puts "#{peer}: not reached (#{ex.message}); it gets the share on the next sync"
       end
-    end
-
-    # Tells *peer* about share *name*; returns whether *peer* already shares it back.
-    private def offer(name : String, peer : String, me : String) : Bool
-      output = IO::Memory.new
-      args = SSH.args("-o", "BatchMode=yes", "--", peer, "sshbridge", "__share", "offer", name, me)
-      Process.run("ssh", args, output: output, error: Process::Redirect::Close)
-      output.to_s.strip == "accepted"
     end
 
     private def share_remove(name : String, names : Array(String)) : Nil
@@ -353,6 +344,16 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
 
     def update(force : Bool) : Nil
       ensure_idle(force)
+      exit 1 unless Update.peers(Update.run, force)
+    end
+
+    # Updates this machine for a peer's `update`; without a terminal the
+    # first stdin line is the sudo password.
+    def update_here(force : Bool) : Nil
+      ensure_idle(force)
+      if !STDIN.tty? && (password = STDIN.gets)
+        Askpass.feed(password)
+      end
       Update.run
     end
 

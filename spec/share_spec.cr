@@ -19,6 +19,21 @@ describe SSHBridge::ShareStore do
     end
   end
 
+  it "takes an offered share into ~/Shared/NAME" do
+    SpecEnv.with_temp_home do |home|
+      store = SSHBridge::ShareStore.new
+      share, added = store.accept("proj", "mainframe")
+      added.should be_true
+      share.path.should eq (home / "Shared" / "proj").to_s
+      Dir.exists?(share.root).should be_true
+      store.accept("proj", "mainframe")[1].should be_false
+      store.accept("proj", "laptop")[0].peers.should eq ["mainframe", "laptop"]
+      store["own"] = SSHBridge::Share.new("own", (home / "Shared").to_s, ["mainframe"])
+      expect_raises(SSHBridge::Error, /overlaps share 'own'/) { store.accept("other", "mainframe") }
+      expect_raises(SSHBridge::Error, /invalid share name/) { store.accept("../x", "mainframe") }
+    end
+  end
+
   it "accepts only plain share names" do
     SSHBridge::Share::NAME.matches?("my-proj.v2").should be_true
     SSHBridge::Share::NAME.matches?("../etc").should be_false

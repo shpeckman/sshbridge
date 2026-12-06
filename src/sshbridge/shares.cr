@@ -54,6 +54,7 @@ module SSHBridge
       @mutex = Mutex.new
       @stopped = false
       @online = false
+      @offered = false
 
       def initialize(@share, @peer, @me : String, @connected : String -> Bool, @notify : String, String ->)
       end
@@ -89,6 +90,7 @@ module SSHBridge
       def sync : ShareSync::Outcome
         @mutex.synchronize do
           @state = "syncing"
+          offer unless @offered
           outcome = leader? ? ShareSync.new(@share, @peer, @me).run : ask
           @state = "synced"
           @synced_at = Time.utc
@@ -127,6 +129,13 @@ module SSHBridge
             Log.warn { "share #{@share.name} with #{@peer}: #{ex.message}" }
           end
         end
+      end
+
+      # Shares the directory with the peer, which takes it into ~/Shared/NAME
+      # unless it shares it already; once per daemon run.
+      private def offer : Nil
+        ShareSync.tool(@peer, "offer", @share.name, @me)
+        @offered = true
       end
 
       # Has the peer's daemon run the sync.
@@ -189,10 +198,11 @@ module SSHBridge
       pair.sync
     end
 
-    # Tells the user that *peer* shared *name* until this machine shares it back.
+    # Picks up share *name*, which *peer* just shared with this machine, and
+    # tells the user where it lives.
     def offered(name : String, peer : String) : Nil
-      return if @store[name]?.try(&.peers.includes?(peer))
-      @notify.call("#{peer} shares '#{name}'", "Accept: sshbridge share add #{name} DIR #{peer}")
+      reload
+      @store[name]?.try { |share| @notify.call("#{peer} shared '#{name}'", "Synced in #{share.path}") }
     end
 
     private def apply : Nil

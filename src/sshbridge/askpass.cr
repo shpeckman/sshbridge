@@ -18,6 +18,9 @@ module SSHBridge
       /usr/lib/openssh/gnome-ssh-askpass
     )
 
+    # Environment variable that carries a password from `#feed` to its script.
+    PASSWORD = "SSHBRIDGE_SUDO_PASSWORD"
+
     # Whether a password has to come from a dialog: no terminal on stdin.
     def needed? : Bool
       !STDIN.tty?
@@ -33,10 +36,20 @@ module SSHBridge
     # Without a terminal, points sudo in this process's children at the
     # helper; returns false when sudo cannot ask for a password at all.
     def prepare : Bool
-      return true unless needed?
+      return true if !needed? || ENV.has_key?(PASSWORD)
       path = helper || return false
       ENV["SUDO_ASKPASS"] = path
       true
+    end
+
+    # Points sudo in this process's children at *password*, which a peer
+    # sent over ssh, through an askpass script that prints it.
+    def feed(password : String) : Nil
+      script = Paths.runtime_dir / "askpass"
+      Dir.mkdir_p(script.parent)
+      File.write(script, %(#!/bin/sh\nprintf '%s\\n' "$#{PASSWORD}"\n), perm: 0o700)
+      ENV[PASSWORD] = password
+      ENV["SUDO_ASKPASS"] = script.to_s
     end
 
     # Asks for a password in a dialog showing *prompt*; nil without a helper.

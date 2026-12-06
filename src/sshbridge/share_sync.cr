@@ -156,15 +156,19 @@ module SSHBridge
       error.to_s.lines.last?.try(&.lchop("rsync: ")) || "rsync exited #{status.exit_code}"
     end
 
-    # Runs `sshbridge __share ACTION` for this share on the peer.
-    private def tool(action : String, input : String? = nil) : String
+    # Runs `sshbridge __share ACTION NAME ME` on *peer* and returns its output.
+    def self.tool(peer : String, action : String, name : String, me : String, input : String? = nil) : String
       output = IO::Memory.new
       error = IO::Memory.new
-      args = SSH.args("-o", "BatchMode=yes", "--", @peer, "sshbridge", "__share", action, @share.name, @me)
+      args = SSH.args("-o", "BatchMode=yes", "--", peer, "sshbridge", "__share", action, name, me)
       stdin = input ? IO::Memory.new(input) : Process::Redirect::Close
       status = Process.run("ssh", args, input: stdin, output: output, error: error)
       return output.to_s if status.success?
       raise Error.new(error.to_s.lines.last?.try(&.lchop("sshbridge: ")) || "ssh exited #{status.exit_code}")
+    end
+
+    private def tool(action : String, input : String? = nil) : String
+      ShareSync.tool(@peer, action, @share.name, @me, input)
     end
 
     private def load_base : Base

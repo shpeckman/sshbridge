@@ -16,7 +16,11 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
   user's screen (ksshaskpass or another ssh-askpass helper) instead, and
   without a helper root steps are skipped. Rerunning is safe. Undo: `sshbridge disable`.
 - Update to the newest version: `sshbridge update` (git pull in the checkout the
-  binary was built from, `make install` via sudo, restart; without a TTY the sudo password comes from a dialog).
+  binary was built from, `make install` via sudo, restart; without a TTY the sudo password comes from a dialog),
+  then the same on every reachable paired peer running another version (sudo
+  asked on the peer over `ssh -t`, or without a TTY in a dialog here); prints
+  `PEER: not reached; ...` or `PEER: sshbridge X is up to date` per peer, exit
+  1 when a peer failed. A peer on 0.1.15 or older without a TTY: `ssh -t PEER sshbridge update`.
 - Restart after config changes: `sshbridge restart`. `restart` and `update`
   refuse while background jobs are active; pass `--force` to interrupt them.
   `restart` exits 1 with log lines if the daemon does not answer within 5 s.
@@ -36,9 +40,8 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
 the peer's LAN beacon reports another version) or nothing, and
 `sshbridge X is installed; Y is available. Tell the user to run: sshbridge update`
 when the daemon's daily check of the checkout's remote tags found a newer
-release (stored in `~/.local/state/sshbridge/latest`). The update needs sudo;
-the user types the password in a dialog, so ask before running it. A peer has no
-dialog over ssh, so there the user runs `ssh -t <peer> sshbridge update`. Claude Code installs it from the
+release (stored in `~/.local/state/sshbridge/latest`). The update needs sudo
+here and on the peers; the user types the passwords in dialogs, so ask before running it. Claude Code installs it from the
 repository marketplace (`.claude-plugin/marketplace.json`, plugin
 `sshbridge@sshbridge`); Kimi Code with `/plugins install <clone>/agent`.
 `tools/install-plugin.sh` installs or updates the Claude Code plugin from
@@ -73,9 +76,10 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
 - `sshbridge share [list] [--json]` — shared directories (two-way sync).
   JSON: array of `name`, `path`, `live`, `peers[]` (`peer`, `state`
   `waiting|syncing|synced|offline|failed`, `synced_at`, `last`, `error`,
-  `conflicts`). `share add [-n NAME] [-m] DIR PEER...` shares DIR; the peer
-  must run `share add [-n NAME] ITS_DIR THIS_MACHINE` with the same NAME
-  before anything syncs (each peer picks its own directory; ask the user).
+  `conflicts`). `share add [-n NAME] [-m] DIR PEER...` shares DIR; each peer
+  takes it into `~/Shared/NAME` (or keeps its own share with that NAME) and
+  `share add` prints `PEER: PATH` per peer, or `PEER: not reached (...)`
+  when the peer gets it on the next sync.
   `share sync NAME [PEER]` syncs now and prints `PEER: N sent, N received,
   N moved to trash[, N conflict(s)]` per peer, exit 1 when one failed.
   `share remove NAME [PEER...]` stops sharing; files stay.
@@ -183,7 +187,7 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
   overwritten files go to `.sshbridge-trash/<time>/` in the share (kept 30
   days). Shares may not overlap. Out of inotify watches: daemon log says
   `raise fs.inotify.max_user_watches`.
-- `sshbridge relay`, `sshbridge context`, `sshbridge input-sink`, `sshbridge __share` and `sshbridge __complete` are
+- `sshbridge relay`, `sshbridge context`, `sshbridge input-sink`, `sshbridge __share`, `sshbridge __update`, `sshbridge __wallet` and `sshbridge __complete` are
   internal (peers, the agent plugin's SessionStart hook and shell completion
   call them); do not invoke them.
 - A peer named like a command (`status`, `logs`, ...) cannot use the

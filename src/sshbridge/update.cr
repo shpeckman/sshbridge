@@ -8,7 +8,8 @@ module SSHBridge
     # Checkout this binary was compiled from.
     SOURCE = Path[{{ __DIR__ }}, "..", ".."].normalize
 
-    def run : Nil
+    # Returns the version installed afterwards.
+    def run : String
       unless Dir.exists?(SOURCE / ".git")
         raise Error.new("source checkout #{SOURCE} not found; clone sshbridge there again and run: make install")
       end
@@ -16,12 +17,65 @@ module SSHBridge
       latest = shard_version
       if latest == VERSION
         puts "sshbridge #{VERSION} is up to date"
-        return
+        return VERSION
       end
       Askpass.prepare || raise Error.new("installing needs sudo: run this in a terminal or install ksshaskpass")
       Service.execute(["make", "-C", SOURCE.to_s, "install", "clean"], false)
       Service.restart if File.exists?(Paths.user_unit)
       puts "Updated sshbridge #{VERSION} -> #{latest}"
+      latest
+    end
+
+    # Updates each paired peer that does not run *version*. With a terminal
+    # sudo asks on the peer; without one the password comes from a dialog
+    # here. Returns false when a peer could not be updated.
+    def peers(version : String, force : Bool) : Bool
+      PeerStore.load.peers.keys.reduce(true) do |ok, peer|
+        update_peer(peer, version, force) && ok
+      rescue ex : Error
+        STDERR.puts "sshbridge: #{peer}: #{ex.message}"
+        false
+      end
+    end
+
+    private def update_peer(peer : String, version : String, force : Bool) : Bool
+      unless running = peer_version(peer)
+        puts "#{peer}: not reached; update it later with: ssh -t #{peer} sshbridge update"
+        return true
+      end
+      return true.tap { puts "#{peer}: sshbridge #{running} is up to date" } if running == version
+      puts "Updating #{peer} (sshbridge #{running})"
+      flags = force ? ["-f"] : [] of String
+      if STDIN.tty? && STDOUT.tty?
+        status = remote(peer, ["__update"] + flags, nil)
+        status = remote(peer, ["update"] + flags, nil) if status == 2
+      else
+        password = Askpass.ask("sshbridge: password on #{peer} (sudo)")
+        raise Error.new("updating needs sudo: run this in a terminal or install ksshaskpass") unless password
+        status = remote(peer, ["__update"] + flags, "#{password}\n")
+        raise Error.new("sshbridge #{running} cannot update without a terminal; run: ssh -t #{peer} sshbridge update") if status == 2
+      end
+      raise Error.new("update failed (exit #{status})") unless status == 0
+      true
+    end
+
+    private def peer_version(peer : String) : String?
+      output = IO::Memory.new
+      args = SSH.args("-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "--", peer, "sshbridge version")
+      status = Process.run("ssh", args, output: output, error: :close)
+      output.to_s.strip if status.success?
+    end
+
+    # Runs `sshbridge ARGS` on *peer*, on a terminal when *password* is nil,
+    # otherwise feeding it on stdin; returns the exit status.
+    private def remote(peer : String, args : Array(String), password : String?) : Int32
+      command = SSH.command(["sshbridge"] + args)
+      if password
+        Process.run("ssh", SSH.args("-T", "--", peer, command), input: IO::Memory.new(password),
+          output: :inherit, error: :inherit).exit_code
+      else
+        Process.run("ssh", SSH.args("-t", "--", peer, command), input: :inherit, output: :inherit, error: :inherit).exit_code
+      end
     end
 
     # True for a release version such as "0.1.12".
