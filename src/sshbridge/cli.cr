@@ -78,14 +78,22 @@ module SSHBridge
       Command.new("input", "[status|switch] [--json] [PEER|local]", "Show where keyboard and pointer input goes, or send it to the next machine, PEER or back here (default: status)", 0, 2,
         flags: [JSON_], args: [Arg::Choice, Arg::Peer], choices: %w(status switch),
         examples: ["sshbridge input", "sshbridge input switch mainframe", "sshbridge input switch local"]) { |inv| CLI.input(inv.args.first? || "status", inv.args[1]?, inv.flag?("json")) },
+      Command.new("share", "[list|add|remove|sync] [ARGS...]", "List shared directories, share one with peers, stop sharing it or sync it now (default: list)", 0, nil,
+        flags: [Flag.new('n', "name", "NAME", "Share name for add (default: the directory's name)"),
+                Flag.new('m', "manual", nil, "With add: do not sync when files change here; sync on 'share sync' or when the peer syncs"), JSON_],
+        args: [Arg::Choice, Arg::LocalPath, Arg::Peer], choices: SHARE_ACTIONS,
+        examples: ["sshbridge share add ~/src/proj mainframe     # then on mainframe: sshbridge share add ~/work/proj fedora-laptop",
+                   "sshbridge share", "sshbridge share sync proj", "sshbridge share remove proj mainframe"]) { |inv| CLI.share(inv.args, inv.value("name"), inv.flag?("manual"), inv.flag?("json")) },
       Command.new("relay", "", "Apply a relayed clipboard or notification event from stdin", hidden: true) { CLI.relay },
       Command.new("context", "", "Print the paired peers as context for a coding agent's session", hidden: true) { CLI.context },
       Command.new("input-sink", "", "Replay input a peer sends over ssh through local virtual devices", hidden: true) { Input::Sink.run },
       Command.new("__wallet", "KEYFILE", "Open KWallet with a PAM key (run by login on the peer)", 1, 1, hidden: true) { |inv| Machine.open_wallet(inv.args.first) },
+      Command.new("__share", "ACTION NAME PEER", "Serve a share sync for PEER (run by the peer over ssh)", 3, 3, hidden: true) { |inv| CLI.share_tool(*inv.args.values_at(0, 1, 2)) },
       Command.new("__complete", "LINE", "Print completions for a command line", 1, 1, passthrough: 0, hidden: true) { |inv| puts Completion.candidates(inv.args.first).join('\n') },
     ]
 
-    DOCK_ACTIONS = %w(open run read interrupt close)
+    DOCK_ACTIONS  = %w(open run read interrupt close)
+    SHARE_ACTIONS = %w(list add remove sync)
     DOCK_TIMEOUT = 60
 
     WATCH_EVERY   = 1.second
@@ -175,6 +183,124 @@ module SSHBridge
       reply = JSON.parse(Control.request(command, **fields))
       reply["error"]?.try { |error| raise Error.new("input: #{error.as_s}") }
       reply
+    end
+
+    def share(arguments : Array(String), name : String?, manual : Bool, json : Bool) : Nil
+      args = arguments.dup
+      action = SHARE_ACTIONS.includes?(args.first?) ? args.shift : "list"
+      raise UsageError.new("--name and --manual only apply to add", "share") if action != "add" && (name || manual)
+      case action
+      when "list"
+        raise UsageError.new("unexpected argument '#{args.first}'", "share") unless args.empty?
+        share_list(json)
+      when "add"
+        raise UsageError.new("usage: share add [-n NAME] [-m] DIR PEER...", "share") if args.size < 2
+        share_add(args.first, args[1..], name, manual)
+      when "remove"
+        raise UsageError.new("usage: share remove NAME [PEER...]", "share") if args.empty?
+        share_remove(args.first, args[1..])
+      when "sync"
+        raise UsageError.new("usage: share sync NAME [PEER]", "share") unless args.size.in?(1, 2)
+        share_sync(args.first, args[1]?)
+      end
+    end
+
+    # Runs one step of a peer's share sync; the peer calls it over ssh.
+    def share_tool(action : String, name : String, peer : String) : Nil
+      case action
+      when "scan"   then puts ShareTree.scan(ShareStore.load.offered(name, peer).root).to_json
+      when "digest" then puts ShareTree.digest(ShareStore.load.offered(name, peer).root, Array(String).from_json(STDIN)).to_json
+      when "apply"  then ShareTree.apply(ShareStore.load.offered(name, peer).root, Edits.from_json(STDIN))
+      when "sync"   then puts Control.request("share_run", name: name, peer: peer)
+      when "offer"
+        if ShareStore.load[name]?.try(&.peers.includes?(peer))
+          puts "accepted"
+        else
+          Control.request("share_offer", name: name, peer: peer) rescue nil
+          puts "offered"
+        end
+      else
+        raise UsageError.new("unknown action '#{action}'", "__share")
+      end
+    end
+
+    private def share_list(json : Bool) : Nil
+      reply = Control.request("share_list")
+      return puts reply.strip if json
+      shares = Array(ShareStatus).from_json(reply)
+      return puts "No shares. Share a directory: sshbridge share add DIR PEER" if shares.empty?
+      now = Time.utc
+      rows = shares.flat_map do |share|
+        share.peers.map do |link|
+          [share.name, share.path, share.live? ? "live" : "manual", link.peer, link.state,
+           link.synced_at ? Format.ago(link.synced_at, now) : "never", link.error || link.last || ""]
+        end
+      end
+      print Format.table(%w(SHARE PATH MODE PEER STATE SYNCED LAST), rows, nil, Format.color?)
+      conflicts = shares.flat_map { |share| share.peers.flat_map(&.conflicts) }.uniq
+      puts "
+Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path}" } unless conflicts.empty?
+    end
+
+    private def share_add(dir : String, names : Array(String), name : String?, manual : Bool) : Nil
+      root = Path[dir].expand(home: true)
+      raise Error.new("#{dir} is not a directory") unless Dir.exists?(root)
+      name ||= root.basename.downcase
+      unless Share::NAME.matches?(name)
+        raise Error.new("invalid share name '#{name}'; use lowercase letters, digits, '.', '_' and '-', or pass --name")
+      end
+      paired = PeerStore.load
+      peers = names.map { |peer| paired.fetch(peer).name }.uniq
+      shares = ShareStore.load
+      shares.shares.each_value do |other|
+        next if other.name == name
+        if root == other.root || root.parents.includes?(other.root) || other.root.parents.includes?(root)
+          raise Error.new("#{root} overlaps share '#{other.name}' (#{other.path})")
+        end
+      end
+      if existing = shares[name]?
+        raise Error.new("share '#{name}' is #{existing.path}; pick another --name") unless existing.root == root
+        peers = existing.peers | peers
+      end
+      shares[name] = Share.new(name, root.to_s, peers, !manual)
+      shares.save
+      reload
+      me = Config.load.name
+      puts "Sharing #{root} as '#{name}' with #{peers.join(", ")}#{manual ? " (manual sync)" : ""}"
+      peers.each do |peer|
+        next if offer(name, peer, me)
+        puts "#{peer} has not accepted yet; on #{peer} run: sshbridge share add -n #{name} DIR #{me}"
+      end
+    end
+
+    # Tells *peer* about share *name*; returns whether *peer* already shares it back.
+    private def offer(name : String, peer : String, me : String) : Bool
+      output = IO::Memory.new
+      args = SSH.args("-o", "BatchMode=yes", "--", peer, "sshbridge", "__share", "offer", name, me)
+      Process.run("ssh", args, output: output, error: Process::Redirect::Close)
+      output.to_s.strip == "accepted"
+    end
+
+    private def share_remove(name : String, names : Array(String)) : Nil
+      shares = ShareStore.load
+      share = shares.fetch(name)
+      names.each do |peer|
+        next if share.peers.includes?(peer)
+        raise Error.new("share '#{name}' is not shared with #{peer} (peers: #{share.peers.join(", ")}).#{Format.suggest(peer, share.peers)}")
+      end
+      gone = names.empty? ? share.peers : names
+      remaining = share.peers - gone
+      remaining.empty? ? shares.delete(name) : (shares[name] = share.with_peers(remaining))
+      shares.save
+      gone.each { |peer| File.delete?(Paths.share_base(name, peer)) }
+      reload
+      puts "Stopped sharing '#{name}' with #{gone.join(", ")}; the files stay in #{share.path}"
+    end
+
+    private def share_sync(name : String, peer : String?) : Nil
+      results = Hash(String, String).from_json(Control.request("share_sync", name: name, peer: peer))
+      results.each { |target, result| puts "#{target}: #{result}" }
+      exit 1 if results.values.any?(&.starts_with?("failed"))
     end
 
     # Hands an event a peer's daemon sent over ssh to the local daemon.

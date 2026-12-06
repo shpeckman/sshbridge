@@ -87,6 +87,20 @@ module SSHBridge
       job_logs / "#{id}.log"
     end
 
+    # Directories shared with peers, written by `sshbridge share`.
+    def shares_file : Path
+      config_dir / "shares.json"
+    end
+
+    # Each file's state on both sides after the last sync of share *name* with *peer*.
+    def share_base(name : String, peer : String) : Path
+      share_state(name) / "#{peer}.json"
+    end
+
+    def share_state(name : String) : Path
+      state_dir / "shares" / name
+    end
+
     def control_socket : Path
       runtime_dir / "control.sock"
     end

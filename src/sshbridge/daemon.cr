@@ -15,6 +15,7 @@ module SSHBridge
       @store = PeerStore.load
       @relay = Relay.new(@config.name, @config.clipboard, @config.notifications) { |message, data| broadcast(message, data) }
       @queue = JobQueue.new(@config.max_jobs, ->connected?(String)) { |job| ended(job) }
+      @shares = Shares.new(@config.name, ->connected?(String)) { |summary, body| @relay.notify(summary, body) }
     end
 
     def run : Nil
@@ -30,6 +31,7 @@ module SSHBridge
       discovery.start
       @relay.start
       @queue.start
+      @shares.start
       spawn watch_routes
       spawn watch_releases
       start_input
@@ -51,6 +53,12 @@ module SSHBridge
       when "cancel"       then @queue.cancel(request["id"].as_i).to_json
       when "input_status" then router.request("status")
       when "input_switch" then router.request("switch", request["target"]?.try(&.as_s?))
+      when "share_list"   then @shares.list.to_json
+      when "share_sync"   then @shares.sync(request["name"].as_s, request["peer"]?.try(&.as_s?)).to_json
+      when "share_run"    then @shares.requested(request["name"].as_s, request["peer"].as_s).to_json
+      when "share_offer"
+        @shares.offered(request["name"].as_s, request["peer"].as_s)
+        {ok: true}.to_json
       else                     raise Error.new("unknown command '#{command}'")
       end
     end
@@ -75,6 +83,7 @@ module SSHBridge
       reroute
       SSH.write_config(@store.values)
       sync_links
+      @shares.reload
       {ok: true}.to_json
     end
 

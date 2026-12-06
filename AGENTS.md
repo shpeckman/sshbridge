@@ -70,6 +70,15 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
   Both block until done; push prints `N file(s) on PEER's clipboard`,
   `the clipboard holds no files` or `the clipboard's files are already on
   PEER`. Needs `wl-clipboard` on both machines and `clipboard: true`.
+- `sshbridge share [list] [--json]` — shared directories (two-way sync).
+  JSON: array of `name`, `path`, `live`, `peers[]` (`peer`, `state`
+  `waiting|syncing|synced|offline|failed`, `synced_at`, `last`, `error`,
+  `conflicts`). `share add [-n NAME] [-m] DIR PEER...` shares DIR; the peer
+  must run `share add [-n NAME] ITS_DIR THIS_MACHINE` with the same NAME
+  before anything syncs (each peer picks its own directory; ask the user).
+  `share sync NAME [PEER]` syncs now and prints `PEER: N sent, N received,
+  N moved to trash[, N conflict(s)]` per peer, exit 1 when one failed.
+  `share remove NAME [PEER...]` stops sharing; files stay.
 - `sshbridge send PEER PATH... [-t DIR] [-a] [-w]`, `sshbridge get PEER PATH... [-t DIR] [-a] [-w]`
   — rsync as a daemon job; remote paths relative to the remote home, local
   paths relative to the caller's directory. Without `--wait` they print
@@ -165,7 +174,16 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/agent`.
   `doctor` warns when one runs. When the active peer drops, input returns
   local with a desktop notification. Each switch also runs
   `clipboard pull`/`push` for copied files.
-- `sshbridge relay`, `sshbridge context`, `sshbridge input-sink` and `sshbridge __complete` are
+- Shares: live shares sync about 1 s after a change, when the link comes up
+  and every 5 minutes; `-m` shares sync only on `share sync` or when the peer
+  syncs. `.git`, `.gitignore`d and `.sshbridgeignore`d files and empty
+  directories never sync; each machine keeps its own git repository. Both
+  sides changed a file: the newer keeps the name, the older becomes
+  `NAME.conflict-MACHINE-YYYYMMDD-HHMMSS.EXT` on both machines. Deleted and
+  overwritten files go to `.sshbridge-trash/<time>/` in the share (kept 30
+  days). Shares may not overlap. Out of inotify watches: daemon log says
+  `raise fs.inotify.max_user_watches`.
+- `sshbridge relay`, `sshbridge context`, `sshbridge input-sink`, `sshbridge __share` and `sshbridge __complete` are
   internal (peers, the agent plugin's SessionStart hook and shell completion
   call them); do not invoke them.
 - A peer named like a command (`status`, `logs`, ...) cannot use the

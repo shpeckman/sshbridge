@@ -98,6 +98,7 @@ tailnet address.
 | `sshbridge dock [open\|run\|read\|interrupt\|close] PEER [DIR \| [-T SECONDS] CMD...]` | Shell on PEER in a kitty window docked below the current one (25% of its height), for watching an agent work; see [Docked shell](#docked-shell). Plain `dock PEER [DIR]` opens it, in DIR when given |
 | `sshbridge cp [-a] [-w] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side, exactly one side is remote, `PEER:` alone is PEER's inbox |
 | `sshbridge input [status\|switch] [--json] [PEER\|local]` | Shows where keyboard and pointer input goes (default), or sends it to the next machine in the cycle, to PEER or back here (see Input sharing) |
+| `sshbridge share [list\|add\|remove\|sync] [--json]` | Keeps a directory in two-way sync with peers; see [Shared directories](#shared-directories) |
 | `sshbridge clipboard push\|pull PEER` | Copies the files on this machine's clipboard to PEER and puts them on PEER's clipboard (push), or the other way round (pull); waits until done |
 | `sshbridge send PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of files/directories to DIR on PEER (default: PEER's inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
 | `sshbridge get PEER PATH... [-t DIR] [-a] [-w]` | Queues a copy of remote PATHs to local DIR (default: local inbox); `-a`/`--all` includes files `.gitignore` excludes; `-w`/`--wait` follows it |
@@ -419,6 +420,53 @@ Coming from the separate peerinput tool: on each machine run
 settings from `~/.config/peerinput/config.yml` under `input:`, then run
 `sshbridge enable`.
 
+## Shared directories
+
+A shared directory (a share) stays in two-way sync between this machine and
+the peers it is shared with. Each machine keeps its own full copy, so
+editors, compilers and git work at local disk speed, also while a peer is
+offline; changes made meanwhile sync once the link is back.
+
+```sh
+# on the laptop
+sshbridge share add ~/src/proj mainframe
+# on mainframe, in the directory of its choice
+sshbridge share add ~/work/proj laptop
+```
+
+Both machines must add the share under the same name (default: the
+directory's name, lowercase; set it with `-n NAME`) before anything syncs;
+until the peer does, `share add` prints the command to run there and the peer
+gets a desktop notification. Adding a directory that is already shared adds
+peers to it. A share's directory may not lie inside another share.
+
+| Command | Does |
+| --- | --- |
+| `sshbridge share [list] [--json]` | Lists shares with each peer's state (`waiting`, `syncing`, `synced`, `offline`, `failed`), the last sync and conflict copies |
+| `sshbridge share add [-n NAME] [-m] DIR PEER...` | Shares DIR with PEERs. `-m`/`--manual`: changes here do not trigger a sync; they sync on `share sync` or when the peer syncs |
+| `sshbridge share remove NAME [PEER...]` | Stops sharing NAME with PEERs (default: all); the files stay |
+| `sshbridge share sync NAME [PEER]` | Syncs now and prints the outcome per peer (`N sent, N received, N moved to trash`); exit 1 when one failed |
+
+How it syncs:
+
+- Live shares sync about a second after files change (inotify), when the
+  peer's link comes up and every 5 minutes.
+- `.git` directories never sync: each machine keeps its own repository and
+  you commit, pull and push as usual. Files that a `.gitignore` or a
+  `.sshbridgeignore` (same syntax) excludes stay local too. Empty directories
+  do not sync.
+- A file changed on one side is copied to the other. When both sides changed
+  it with different content, the newer version keeps the name on both
+  machines and the older one is kept next to it as
+  `NAME.conflict-MACHINE-YYYYMMDD-HHMMSS.EXT` (MACHINE held that version);
+  the daemon shows a desktop notification.
+- A file deleted on one side is moved to `.sshbridge-trash/<time>/` on the
+  other, as are files that a sync overwrites; trash older than 30 days is
+  removed.
+- Only paired peers take part; both machines need an sshbridge with shares.
+  Watching large trees needs enough inotify watches; the daemon log says
+  `raise fs.inotify.max_user_watches` when they run out.
+
 ## Files
 
 | Path | Contents |
@@ -432,6 +480,8 @@ settings from `~/.config/peerinput/config.yml` under `input:`, then run
 | `$XDG_RUNTIME_DIR/sshbridge/` | Control socket and connection sockets |
 | `~/.local/state/sshbridge/jobs.json` | Active and recent jobs (`$XDG_STATE_HOME` if set) |
 | `~/.local/state/sshbridge/jobs/<id>.log` | Output and errors of a job |
+| `~/.config/sshbridge/shares.json` | Shared directories |
+| `~/.local/state/sshbridge/shares/<name>/<peer>.json` | State of each share's last sync with a peer |
 
 ## Security
 
