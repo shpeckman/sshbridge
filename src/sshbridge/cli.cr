@@ -143,7 +143,7 @@ module SSHBridge
     def clipboard(action : String, peer : String) : Nil
       case action
       when "push" then puts Clipboard.push(peer)
-      when "pull" then Clipboard.pull(peer)
+      when "pull" then puts Clipboard.pull(peer)
       else
         raise UsageError.new("unknown action '#{action}'.#{Format.suggest(action, find("clipboard").not_nil!.choices)}", "clipboard")
       end

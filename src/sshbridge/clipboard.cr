@@ -95,12 +95,18 @@ module SSHBridge
       "#{paths.size} file(s) on #{peer}'s clipboard"
     end
 
-    # Has *peer* push the files on its clipboard to this machine.
-    def pull(peer : String) : Nil
+    # Has *peer* push the files on its clipboard to this machine; returns its
+    # report.
+    def pull(peer : String) : String
       PeerStore.load.fetch(peer)
       args = SSH.args("-o", "BatchMode=yes", "--", peer, "sshbridge", "clipboard", "push", Config.load.name)
-      status = Process.run("ssh", args, output: Process::Redirect::Inherit, error: Process::Redirect::Inherit)
-      exit status.exit_code unless status.success?
+      output, error = IO::Memory.new, IO::Memory.new
+      status = Process.run("ssh", args, output: output, error: error)
+      unless status.success?
+        reason = error.to_s.lines.map(&.strip).reject(&.empty?).last? || "exit #{status.exit_code}"
+        raise Error.new("#{peer}: #{reason.lchop("sshbridge: ")}")
+      end
+      output.to_s.strip
     end
 
     # Puts files *from* pushed into the cache on this machine's clipboard and

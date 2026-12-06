@@ -245,20 +245,17 @@ module SSHBridge::Input
     end
 
     # Moves files copied on the machine input leaves to the one it goes to,
-    # through sshbridge, in the background.
+    # in the background.
     private def carry_clipboard(from : String, to : String) : Nil
-      steps = [] of Array(String)
-      steps << ["pull", from] unless from == LOCAL
-      steps << ["push", to] unless to == LOCAL
+      return unless SSHBridge::Config.load.clipboard && Clipboard.available?
       spawn do
-        steps.each do |step|
-          error = IO::Memory.new
-          status = Process.run("sshbridge", ["clipboard"] + step, output: Process::Redirect::Close, error: error)
-          log "clipboard #{step.join(' ')}: #{error.to_s.strip}" unless status.success?
-        end
-      rescue ex : File::Error | IO::Error
+        Clipboard.pull(from) unless from == LOCAL
+        Clipboard.push(to) unless to == LOCAL
+      rescue ex : Error
         log "clipboard: #{ex.message}"
       end
+    rescue ex : Error
+      log "clipboard: #{ex.message}"
     end
 
     private def grab(device : Device) : Nil
