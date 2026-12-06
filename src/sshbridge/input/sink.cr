@@ -29,21 +29,7 @@ module SSHBridge::Input
       rescue IO::EOFError
       ensure
         devices.each_value(&.close)
-        @@edge.try &.close
       end
-    end
-
-    @@edge : Edge? = nil
-    @@side = Edge::Side::Left
-
-    # Tells the sender the pointer left through the watched side; the watch
-    # ends there.
-    private def leave(side : Edge::Side, position : Int32) : Nil
-      @@edge.try &.watch(Set(Edge::Side).new)
-      frame = IO::Memory.new
-      Protocol.leave(frame, position)
-      STDOUT.write(frame.to_slice)
-      STDOUT.flush
     end
 
     private def frame(input : IO, kind : UInt8, devices : Hash(UInt16, Uinput), clock : Clock) : Nil
@@ -62,17 +48,6 @@ module SSHBridge::Input
         STDOUT.flush
       when Protocol::RELEASE
         devices.each_value(&.release)
-        @@edge.try &.watch(Set(Edge::Side).new)
-      when Protocol::EDGE
-        @@side = Edge::Side.from_value?(input.read_byte || raise IO::EOFError.new) ||
-                 raise Error.new("protocol error: unknown side")
-        @@edge ||= Edge.new(->leave(Edge::Side, Int32))
-      when Protocol::ARRIVE
-        position = input.read_bytes(Int32, format)
-        if edge = @@edge
-          edge.watch({@@side})
-          edge.move(@@side, position) unless position < 0
-        end
       when Protocol::DEVICE
         id = input.read_bytes(UInt16, format)
         size = input.read_bytes(UInt32, format)

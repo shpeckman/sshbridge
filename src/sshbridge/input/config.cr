@@ -13,8 +13,6 @@ module SSHBridge::Input
     getter devices : Array(String) = [] of String
     @[YAML::Field(converter: SSHBridge::Input::Config::Factors)]
     getter scale : Hash(String, Float64) = {} of String => Float64
-    # Peer → side of this desktop the peer sits beyond.
-    getter edges : Hash(String, Edge::Side) = {} of String => Edge::Side
 
     # :nodoc:
     # Reads a mapping of peer names to numbers, integers included.
@@ -38,10 +36,6 @@ module SSHBridge::Input
       end
       @scale.each do |peer, factor|
         raise Error.new("scale: #{peer}: must be greater than 0") unless factor > 0
-      end
-      @edges.group_by(&.[1]).each do |side, pairs|
-        next if pairs.size == 1
-        raise Error.new("edges: #{pairs.join(" and ", &.[0])} are both #{side.to_s.downcase}")
       end
     rescue ex : Error
       raise Error.new("config: input: #{ex.message}")

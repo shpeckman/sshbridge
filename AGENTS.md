@@ -137,8 +137,7 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
   programs in the dock; pagers are set to `cat`.
 - `sshbridge input [status] [--json]` — where input goes. JSON keys: `active`
   (`local` or a peer), `pending`, `hotkey`, `targets` (the cycle, starting
-  with `local`), `edges` (peer → `left|right|top|bottom`), `devices[]`
-  (`name`, `kind` `keyboard|pointer|touchpad`,
+  with `local`), `devices[]` (`name`, `kind` `keyboard|pointer|touchpad`,
   `path`), `links[]` (`peer`, `state` `connecting|ready|closed`, `scale`).
 - `sshbridge input switch [PEER|local]` — sends input to the next machine in
   the cycle, PEER or back here; waits for the link and for keys to be
@@ -198,8 +197,8 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
   rejects image and file events; text still works.
 - Input sharing is on when config.yml has an `input:` section (`input: {}`
   for defaults; keys `hotkey` default `ctrl+alt+space`, `targets` default
-  every paired peer, `devices` name substrings, `scale` peer → factor > 0,
-  `edges` peer → side of this desktop, e.g. `{mainframe: left}`; see README) on the machine whose devices are shared, after
+  every paired peer, `devices` name substrings, `scale` peer → factor > 0;
+  see README) on the machine whose devices are shared, after
   `sshbridge restart`. Receiving peers need `sshbridge enable --input`.
   Both machines need the same sshbridge version. Receiving peers on Linux
   older than 6.5 lose touchpad motion when Wi-Fi delivers events in bursts. Keyboards are always
@@ -208,11 +207,6 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
   `doctor` warns when one runs. When the active peer drops, input returns
   local with a desktop notification. Each switch also runs
   `clipboard pull`/`push` for copied files.
-- With `edges`, the pointer crossing that side of the desktop switches input
-  to the peer, and crossing the opposite side of the peer's desktop switches
-  back. Needs wlr-layer-shell (KDE Plasma or wlroots, not GNOME) on both
-  machines; otherwise the daemon log says `screen edges off: REASON` and
-  `doctor` warns. The hotkey keeps working.
 - Shares: live shares sync about 1 s after a change, when the link comes up
   and every 5 minutes; `-m` shares sync only on `share sync` or when the peer
   syncs. `.git`, `.gitignore`d and `.sshbridgeignore`d files and empty

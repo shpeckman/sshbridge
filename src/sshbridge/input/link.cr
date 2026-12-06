@@ -2,9 +2,8 @@ module SSHBridge::Input
   # :nodoc:
   #
   # An ssh connection to `sshbridge input-sink` on one peer. Reports `Router::LinkUp`
-  # once the sink is ready, `Router::Leave` when the pointer leaves the peer
-  # through its watched screen edge and `Router::LinkDown` when the
-  # connection ends on its own; `#close` ends it without a report.
+  # once the sink is ready and `Router::LinkDown` when the connection ends on
+  # its own; `#close` ends it without a report.
   class Link
     enum State
       Connecting
@@ -75,15 +74,7 @@ module SSHBridge::Input
         spawn write(process.input)
         noise = IO::Memory.new
         while byte = output.read_byte
-          case byte
-          when Protocol::PONG
-            @last_pong = Time.instant
-          when Protocol::LEAVE
-            position = output.read_bytes(UInt16, Protocol::FORMAT).to_i
-            @messages.send(Router::Leave.new(self, position))
-          else
-            noise.write_byte(byte)
-          end
+          byte == Protocol::PONG ? (@last_pong = Time.instant) : noise.write_byte(byte)
         end
         text.concat(noise.to_s.lines.map(&.strip).reject(&.empty?))
       end

@@ -11,10 +11,6 @@ module SSHBridge::Input
   # wait until no key, button or finger is down, at most `SWITCH_DEADLINE`.
   # Links to the configured targets stay open and reconnect with backoff, so a
   # switch only reroutes events.
-  #
-  # With `Config#edges`, the pointer crossing a side of this desktop switches
-  # to the peer placed there, and leaving that peer's opposite side switches
-  # back; the cursor keeps its position along the side.
   class Router
     LOCAL = "local"
 
@@ -34,9 +30,7 @@ module SSHBridge::Input
     record Request, command : String, target : String?, reply : Channel(String)
     record Deadline
     record Tick
-    record Crossed, side : Edge::Side, position : Int32
-    record Leave, link : Link, position : Int32
-    alias Message = Frame | Resync | DeviceGone | LinkUp | LinkDown | Reconnect | Request | Deadline | Tick | Crossed | Leave
+    alias Message = Frame | Resync | DeviceGone | LinkUp | LinkDown | Reconnect | Request | Deadline | Tick
 
     private class Device
       getter id : UInt16
@@ -88,9 +82,6 @@ module SSHBridge::Input
     @waiters = [] of Channel(String)
     @swallowed = Set(UInt16).new
     @last_scan = Time.instant
-    @edge : Edge? = nil
-    @arrival : Int32? = nil
-    @landing : {Edge::Side, Int32}? = nil
 
     # Routes input between this machine and *peers*, the paired peer names;
     # *notify* shows a desktop notification on this machine.
@@ -104,7 +95,6 @@ module SSHBridge::Input
       spawn ticker
       scan
       @targets.each { |peer| connect(peer) }
-      watch_edges
       log "started; hotkey #{@config.hotkey} cycles #{cycle.join(" → ")}"
       spawn { loop { handle(@messages.receive) } }
     end
@@ -128,8 +118,6 @@ module SSHBridge::Input
       in Request    then answer_request(message)
       in Deadline   then try_switch
       in Tick       then tick
-      in Crossed    then crossed(message)
-      in Leave      then leave(message)
       end
     end
 
@@ -215,46 +203,6 @@ module SSHBridge::Input
       end
     end
 
-    # --- edges ---
-
-    private def watch_edges : Nil
-      return if @config.edges.empty?
-      messages = @messages
-      edge = Edge.new(->(side : Edge::Side, position : Int32) { messages.send(Crossed.new(side, position)); nil },
-        ->(message : String) { log message; nil })
-      edge.watch(@config.edges.values)
-      @edge = edge
-      log "screen edges: #{@config.edges.join(", ") { |peer, side| "#{peer} #{side.to_s.downcase}" }}"
-    rescue ex : Error | RuntimeError | File::Error
-      log "screen edges off: #{ex.message}"
-    end
-
-    # The pointer crossed *side* of this desktop while input was local.
-    private def crossed(message : Crossed) : Nil
-      return unless @active == LOCAL && @pending.nil?
-      peer = @config.edges.key_for?(message.side) || return
-      @arrival = message.position
-      pend(peer)
-    end
-
-    # The pointer left the active peer through the side facing this machine.
-    private def leave(message : Leave) : Nil
-      peer = message.link.peer
-      return unless @active == peer && @pending.nil? && @links[peer]?.same?(message.link)
-      side = @config.edges[peer]? || return
-      @landing = {side, message.position}
-      pend(LOCAL)
-    end
-
-    # Tells *link*'s sink where input arrives: at *position* along the side
-    # facing this machine, or where its cursor is when nil.
-    private def arrive(link : Link, position : Int32?) : Nil
-      return unless @config.edges.has_key?(link.peer)
-      io = IO::Memory.new
-      Protocol.arrive(io, position || -1)
-      link.send(io.to_slice)
-    end
-
     # --- switching ---
 
     private def pend(target : String) : Nil
@@ -281,8 +229,6 @@ module SSHBridge::Input
 
     private def switch(target : String) : Nil
       @pending = nil
-      arrival, landing = @arrival, @landing
-      @arrival = @landing = nil
       unless target == @active
         if @active == LOCAL
           @devices.each_value { |device| device.clone.try(&.release) }
@@ -293,11 +239,6 @@ module SSHBridge::Input
         @devices.each_value do |device|
           device.reset_motion
           grab(device)
-        end
-        if target == LOCAL
-          landing.try { |side, position| @edge.try &.move(side, position) }
-        else
-          @links[target]?.try { |link| arrive(link, arrival) }
         end
         log "input goes to #{target}"
         carry_clipboard(previous, target)
@@ -341,11 +282,6 @@ module SSHBridge::Input
       @backoff.delete(link.peer)
       link.scale = @config.scale[link.peer]? || ratio(link.screen, Screen.width)
       @devices.each_value { |device| announce(link, device) }
-      @config.edges[link.peer]?.try do |side|
-        io = IO::Memory.new
-        Protocol.edge(io, side.opposite)
-        link.send(io.to_slice)
-      end
       log "connected to #{link.peer} (pointer scale #{link.scale.round(2)})"
       try_switch
     end
@@ -526,7 +462,6 @@ module SSHBridge::Input
         pending: @pending,
         hotkey:  @config.hotkey,
         targets: cycle,
-        edges:   @config.edges.transform_values(&.to_s.downcase),
         devices: @devices.values.map { |device|
           {name: device.evdev.caps.name, kind: device.evdev.kind.to_s.downcase, path: device.evdev.path}
         },
