@@ -1,6 +1,6 @@
 ---
 name: sshbridge
-description: Run commands on, copy files to or from, and check the user's other paired machines through sshbridge. Use when the user names a paired peer (listed at session start), says "the other machine", "my desktop/laptop", "on <host>", "copy/send/get to/from <host>", or asks whether another machine is up.
+description: Run commands on, copy files to or from, and check the user's other paired machines through sshbridge. Use when the user names a paired peer (listed at session start), says "the other machine", "my desktop/laptop", "on <host>", "copy/send/get to/from <host>", "share/sync a directory with <host>", or asks whether another machine is up.
 ---
 
 # sshbridge
@@ -14,12 +14,17 @@ manages their SSH keys and connections. Peer names are lowercase hostnames.
   deletes data on a peer.
 - Never run `sshbridge pair`, `enable`, `disable`, `connect`, `config edit` or
   bare `sshbridge PEER`: they need a human at the terminal.
-- Never invoke `sshbridge relay`, `sshbridge context` or `sshbridge __complete`.
+- Ask before `sshbridge reboot PEER`, `sshbridge login PEER` (restarts PEER's
+  display manager) and `sshbridge update` (sudo password dialogs here and on
+  every peer).
+- Never invoke `sshbridge relay`, `context`, `input-sink`, `__share`,
+  `__update`, `__wallet` or `__complete`: peers and hooks call them.
 
 ## Look
 
 - `sshbridge status --json` — daemon and peers; `.peers[].route` is `lan`,
   `tailnet` or `offline`, `.peers[].error` holds the last connection error.
+  Exits 1 with `sshbridge: daemon not ...` and the reason when it is down.
 - `sshbridge status --paired --json` — paired peers, works without the daemon.
 - `sshbridge clipboard push|pull PEER` — puts the files copied on this
   machine on PEER's clipboard (push) or PEER's on this one (pull); blocks.
@@ -67,6 +72,23 @@ watch, use the dock instead of `run`:
 - `send`/`get` are the same with `PEER PATH... [-t DIR] [-a] [-w]`.
 - Files excluded by the sending side's `.gitignore` are skipped; pass `-a`
   to copy them. An identical active job is reused, not duplicated.
+
+## Share
+
+Shared directories stay in two-way sync with peers; prefer them over repeated
+copies when the user wants a directory kept the same on both machines.
+
+- `sshbridge share --json` — array of `name`, `path`, `live`, `peers[]`
+  (`peer`, `state` `waiting|syncing|synced|offline|failed`, `synced_at`,
+  `error`, `conflicts`).
+- `sshbridge share add [-n NAME] [-m] DIR PEER...` — the peer keeps it in
+  `~/Shared/NAME`; prints `PEER: PATH` or `PEER: not reached (...)`. `-m`
+  syncs only on `share sync`.
+- `sshbridge share sync NAME [PEER]` — syncs now; exit 1 when a peer failed.
+- `sshbridge share remove NAME [PEER...]` — stops sharing; files stay.
+- `.git`, gitignored files and empty directories never sync. When both sides
+  changed a file, the older becomes `NAME.conflict-MACHINE-TIME.EXT`; deleted
+  files go to `.sshbridge-trash/` in the share.
 
 ## Jobs
 
