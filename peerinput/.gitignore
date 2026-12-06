@@ -1,0 +1,9 @@
+/.docs/
+/docs/
+/lib/
+/bin/
+/.shards/
+/shard.lock
+*.dwarf
+/peerinput
+/.claude/

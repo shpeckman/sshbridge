@@ -1,0 +1,121 @@
+module PeerInput
+  # :nodoc:
+  #
+  # An ssh connection to `peerinput sink` on one peer. Reports `Daemon::LinkUp`
+  # once the sink is ready and `Daemon::LinkDown` when the connection ends on
+  # its own; `#close` ends it without a report.
+  class Link
+    enum State
+      Connecting
+      Ready
+      Closed
+    end
+
+    CONNECT_TIMEOUT = 10.seconds
+    QUEUE           = 1024
+
+    getter peer : String
+    getter state = State::Connecting
+    getter last_pong = Time.instant
+    # The peer's screen width in logical pixels, once ready.
+    getter screen : Int32? = nil
+    # Pointer speed factor applied to input sent over this link.
+    property scale = 1.0
+    @output = Channel(Bytes).new(QUEUE)
+    @process : Process? = nil
+
+    def initialize(@peer : String, @messages : Channel(Daemon::Message))
+      spawn run
+      spawn timeout
+    end
+
+    def ready? : Bool
+      @state.ready?
+    end
+
+    # Queues *bytes*; false when the link is closed or its queue is full.
+    def send(bytes : Bytes) : Bool
+      return false unless ready?
+      select
+      when @output.send(bytes) then true
+      else
+        false
+      end
+    rescue Channel::ClosedError
+      false
+    end
+
+    def close : Nil
+      return if @state.closed?
+      @state = State::Closed
+      @output.close
+      @process.try { |process| process.terminate rescue nil }
+    end
+
+    private def run : Nil
+      process = Process.new("ssh", ssh_args, input: :pipe, output: :pipe, error: :pipe)
+      @process = process
+      stderr = IO::Memory.new
+      spawn { IO.copy(process.error, stderr) rescue nil }
+      output = process.output
+      text = [] of String
+      until (line = output.gets(chomp: true)).nil? || line.starts_with?(Protocol::NAME)
+        text << line.strip unless line.blank?
+      end
+      if line && (words = line.split) && words[0..1].join(' ') != Protocol::READY
+        process.terminate rescue nil
+        return finish("#{@peer} runs another peerinput version (#{words[0..1].join(' ')}, need #{Protocol::READY}); update it there")
+      end
+      if line && @state.connecting?
+        @screen = line.split[2]?.try(&.to_i?).try { |width| width > 0 ? width : nil }
+        @state = State::Ready
+        @last_pong = Time.instant
+        @messages.send(Daemon::LinkUp.new(self))
+        spawn write(process.input)
+        noise = IO::Memory.new
+        while byte = output.read_byte
+          byte == Protocol::PONG ? (@last_pong = Time.instant) : noise.write_byte(byte)
+        end
+        text.concat(noise.to_s.lines.map(&.strip).reject(&.empty?))
+      end
+      process.wait
+      finish(reason(text, stderr.to_s))
+    rescue ex : IO::Error | File::Error
+      finish(ex.message || "connection failed")
+    end
+
+    private def timeout : Nil
+      sleep CONNECT_TIMEOUT
+      finish("timed out connecting") if @state.connecting?
+    end
+
+    private def write(input : IO) : Nil
+      while bytes = @output.receive?
+        input.write(bytes)
+        input.flush
+      end
+    rescue IO::Error
+    end
+
+    private def finish(reason : String) : Nil
+      return if @state.closed?
+      close
+      @messages.send(Daemon::LinkDown.new(self, reason))
+    end
+
+    private def reason(text : Array(String), stderr : String) : String
+      lines = text + stderr.lines.map(&.strip).reject(&.empty?)
+      lines.reject! { |line| line.starts_with?("Connection to ") && line.ends_with?(" closed.") }
+      lines.last? || "connection closed"
+    end
+
+    # A connection of its own (not sshbridge's shared one) with a remote
+    # terminal, which makes ssh disable Nagle's algorithm.
+    private def ssh_args : Array(String)
+      ["-F", Paths.ssh_config.to_s, "-tt", "-e", "none",
+       "-o", "BatchMode=yes", "-o", "ControlPath=none", "-o", "ConnectTimeout=5",
+       "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=3",
+       @peer, "peerinput", "sink"]
+    end
+  end
+end
