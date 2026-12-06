@@ -383,7 +383,8 @@ peers, like deskflow. A hotkey (default Ctrl+Alt+Space) moves input along
 the cycle this machine → each target peer → this machine. Raw evdev events go
 over a dedicated ssh connection to `sshbridge input-sink` on the peer, which
 replays them through virtual uinput devices, so touchpads keep their libinput
-gestures and taps. On every switch, files on the clipboard of the machine
+gestures and taps. Events keep their original timing on peers running Linux 6.5
+or later; on older kernels network bursts make touchpad motion stutter. On every switch, files on the clipboard of the machine
 input leaves are pulled from it and pushed to the machine it enters
 (`clipboard push|pull`; needs `wl-clipboard` on both and `clipboard: true`).
 

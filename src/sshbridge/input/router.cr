@@ -188,7 +188,9 @@ module SSHBridge::Input
       if @active == LOCAL
         device.clone.try { |clone| events.each { |event| clone.write(event.type, event.code, event.value) } }
       elsif (link = @links[@active]?) && link.ready?
-        io = IO::Memory.new(events.size * 11)
+        io = IO::Memory.new(9 + events.size * 11)
+        time = events.last.time
+        Protocol.time(io, (time.sec * 1_000_000 + time.usec).to_u64!)
         events.each do |event|
           value = event.value
           if event.type == Linux::EV_REL

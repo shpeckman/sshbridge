@@ -28,9 +28,11 @@ module SSHBridge::Input
       raise Error.new("cannot open #{PATH} (permission denied); run: sshbridge enable --input")
     end
 
-    def write(type : UInt16, code : UInt16, value : Int32) : Nil
+    # Writes one event; the kernel stamps it with *time* (CLOCK_MONOTONIC,
+    # Linux 6.5 or later) or, when zero, with the moment of writing.
+    def write(type : UInt16, code : UInt16, value : Int32, time = LibInput::TimeVal.new) : Nil
       track(type, code, value)
-      event = LibInput::Event.new(type: type, code: code, value: value)
+      event = LibInput::Event.new(time: time, type: type, code: code, value: value)
       @file.write(Slice.new(pointerof(event).as(UInt8*), Linux::EVENT_SIZE))
     end
 

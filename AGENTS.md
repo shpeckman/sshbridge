@@ -180,7 +180,8 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
   every paired peer, `devices` name substrings, `scale` peer → factor > 0;
   see README) on the machine whose devices are shared, after
   `sshbridge restart`. Receiving peers need `sshbridge enable --input`.
-  Both machines need the same sshbridge version. Keyboards are always
+  Both machines need the same sshbridge version. Receiving peers on Linux
+  older than 6.5 lose touchpad motion when Wi-Fi delivers events in bursts. Keyboards are always
   grabbed (replayed locally through a virtual device); pointers and touchpads
   only while a peer has input. Stop deskflow or similar tools first;
   `doctor` warns when one runs. When the active peer drops, input returns
