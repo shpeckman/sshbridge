@@ -50,6 +50,7 @@ module SSHBridge
       yield tailnet
       yield kitty if ENV["KITTY_WINDOW_ID"]?
       yield clipboard if config.try(&.clipboard)
+      config.try(&.input).try { |input| yield self.input(input) }
       peers.each { |check| yield check }
     end
 
@@ -106,6 +107,20 @@ module SSHBridge
       return Check.new(:ok, "clipboard", "text, images and files") if Clipboard.available?
       Check.new(:warn, "clipboard", "wl-clipboard is missing; only text is relayed",
         "install wl-clipboard (pacman -S / dnf install / apt install wl-clipboard)")
+    end
+
+    private def input(config : Input::Config) : Check
+      user = Paths.username
+      unless Input::Setup.installed? && Input::Setup.member?
+        return Check.new(:fail, "input", "no access to input devices and #{Input::Setup::UINPUT}", "sshbridge enable")
+      end
+      unless Input::Setup.active?
+        return Check.new(:fail, "input", "#{user} joined the #{Input::Setup::GROUP} group after logging in", "log out and back in, then: sshbridge restart")
+      end
+      if tool = Input::Setup.conflict
+        return Check.new(:warn, "input", "#{tool} is running and grabs the same devices", "stop #{tool}")
+      end
+      Check.new(:ok, "input", "hotkey #{config.hotkey}")
     end
 
     private def kitty : Check

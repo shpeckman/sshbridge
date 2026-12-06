@@ -37,15 +37,25 @@ module SSHBridge
 
     # Installs and starts everything `sshbridge` needs; *linger* keeps the
     # daemon running while logged out.
+    # With an input section in *config*, also gives the user access to input
+    # devices and /dev/uinput.
     def enable(config : Config, linger : Bool) : Nil
-      steps = [unit_step, sshd_step, open_firewall_step(config)].compact
+      steps = config.input ? Input::Setup.steps : [] of Step
+      steps.concat([unit_step, sshd_step, open_firewall_step(config)].compact)
       steps << linger_step if linger
       apply(steps)
+      if config.input && Input::Setup.member? && !Input::Setup.active?
+        puts "Log out and back in (or reboot) so #{Input::Setup::GROUP} membership applies, then run: sshbridge restart"
+      end
     end
 
-    # Stops and removes the unit and closes the discovery and pairing ports.
+    # Stops and removes the unit, closes the discovery and pairing ports and
+    # removes the input device rule.
     def disable(config : Config) : Nil
-      apply([remove_unit_step, close_firewall_step(config)].compact)
+      apply([remove_unit_step, close_firewall_step(config), Input::Setup.remove_step].compact)
+      if Input::Setup.member?
+        puts "#{Paths.username} stays in the #{Input::Setup::GROUP} group; remove it with: sudo gpasswd -d #{Paths.username} #{Input::Setup::GROUP}"
+      end
     end
 
     START_TIMEOUT = 5.seconds
