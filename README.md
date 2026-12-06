@@ -109,7 +109,7 @@ tailnet address.
 | `sshbridge doctor` | Checks config, key, `~/.ssh/config` include, service, daemon, sshd, firewall, Tailscale, wl-clipboard (when the clipboard relay is on) and an ssh login to every peer; prints `ok`/`warn`/`FAIL` per check with the fixing command. Exits 1 when a check fails |
 | `sshbridge config [show\|check\|edit\|path]` | `show` (default) prints the effective config, `check` validates it, `edit` opens `$VISUAL`/`$EDITOR`, re-opens it while invalid and offers a restart, `path` prints its location |
 | `sshbridge completion bash\|zsh\|fish` | Prints the shell completion script (see Shell completion) |
-| `sshbridge help [COMMAND]` | Lists commands grouped by topic (Setup, Peers, Remote, Files, Jobs, Input), or COMMAND's usage per action, options and examples; same as `COMMAND --help` |
+| `sshbridge help [COMMAND]` | Lists commands grouped by topic (Setup, Peers, Remote, Files, Jobs, Input), or COMMAND's usage per action, options and examples; same as `COMMAND --help`. On a color terminal the first line shows status icons: ● per paired peer (green LAN, cyan Tailscale), ○ offline, ⇅N active jobs, ↑ update available, ✗ daemon down |
 | `sshbridge version` / `--version` | Prints the version (not listed in help) |
 | `sshbridge daemon` | Runs the daemon in the foreground; the service does this (not listed in help) |
 

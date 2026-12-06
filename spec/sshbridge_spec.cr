@@ -474,6 +474,13 @@ describe SSHBridge::CLI do
     help.should_not contain("  daemon ")
     help.should_not contain("  version ")
     SSHBridge::CLI.visible.none?(&.group.nil?).should be_true
+    help.should contain("(default: show)")
+    help.should_not contain("\e[")
+  end
+
+  it "shows notes only in a command's own help" do
+    SSHBridge::CLI.help.should_not contain("Flags after CMD")
+    SSHBridge::CLI.help("run").should contain("Flags after CMD belong to CMD.")
   end
 
   it "prints a usage line per action" do

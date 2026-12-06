@@ -80,7 +80,8 @@ module SSHBridge
     # positionals starts a verbatim tail (as does `--`), so remote commands
     # keep their own flags. *actions* lists the action words with their own
     # usage, *default* the one assumed when the first word is none of them.
-    # Commands without a *group* are hidden from help and completion.
+    # *notes* add detail to the command's own help that the one-line *summary*
+    # leaves out. Commands without a *group* are hidden from help and completion.
     struct Command
       getter name : String
       getter usage : String
@@ -94,11 +95,12 @@ module SSHBridge
       getter group : Group?
       getter actions : Array(Action)
       getter default : String?
+      getter notes : String?
 
       def initialize(@name, @usage, @summary, @min = 0, @max = 0, *,
                      @flags = [] of Flag, @args = [] of Arg, @choices = [] of String,
                      @examples = [] of String, @passthrough = nil, @group = nil,
-                     @actions = [] of Action, @default = nil,
+                     @actions = [] of Action, @default = nil, @notes = nil,
                      &@action : Invocation ->)
       end
 
@@ -166,26 +168,32 @@ module SSHBridge
         flags + [HELP_FLAG]
       end
 
-      def help : String
+      # The command's help text; *color* adds ANSI styles.
+      def help(color : Bool = false) : String
         String.build do |io|
+          usage = Format.bold("Usage:", color)
           if actions.empty?
-            io << "Usage: " << usage_line
+            io << usage << ' ' << usage_line
           else
             actions.each_with_index do |action, index|
-              io << (index.zero? ? "Usage: " : "\n       ") << usage_line(action.name)
+              io << (index.zero? ? "#{usage} " : "\n       ") << usage_line(action.name)
             end
           end
           io << "\n\n" << summary << ".\n"
+          notes.try { |text| io << text << '\n' }
           table = all_flags.map { |flag| {flag.label, flag.description} }
           width = table.max_of(&.[0].size)
-          io << "\nOptions:\n"
-          table.each { |label, text| io << "  " << label.ljust(width) << "  " << text << '\n' }
+          io << '\n' << Format.bold("Options:", color) << '\n'
+          table.each { |label, text| io << "  " << Format.tint(label.ljust(width), :cyan, color) << "  " << text << '\n' }
           if actions.empty? && !choices.empty?
-            io << "\nChoices: " << choices.join(", ") << '\n'
+            io << '\n' << Format.bold("Choices:", color) << ' ' << choices.join(", ") << '\n'
           end
           unless examples.empty?
-            io << "\nExamples:\n"
-            examples.each { |example| io << "  " << example << '\n' }
+            io << '\n' << Format.bold("Examples:", color) << '\n'
+            examples.each do |example|
+              comment = example.index(" # ") || example.size
+              io << "  " << example[0, comment] << Format.dim(example[comment..], color) << '\n'
+            end
           end
         end
       end

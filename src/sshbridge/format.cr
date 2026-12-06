@@ -67,6 +67,16 @@ module SSHBridge
       color ? text.colorize.bold.to_s : text
     end
 
+    # Dim text when *color* is set.
+    def dim(text : String, color : Bool) : String
+      color && !text.empty? ? text.colorize.dim.to_s : text
+    end
+
+    # Text in the color *tint* when *color* is set.
+    def tint(text : String, tint : Symbol, color : Bool) : String
+      color ? text.colorize(tint).to_s : text
+    end
+
     # Returns " Did you mean 'x'?" for the closest of *candidates*, or "".
     def suggest(word : String, candidates : Enumerable(String)) : String
       Levenshtein.find(word, candidates).try { |match| " Did you mean '#{match}'?" } || ""

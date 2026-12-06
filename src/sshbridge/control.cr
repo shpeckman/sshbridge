@@ -71,6 +71,18 @@ module SSHBridge
       Status.from_json(request("status"))
     end
 
+    # Returns the daemon's status, or nil when it does not answer within *timeout*.
+    def status?(timeout : Time::Span) : Status?
+      reply = UNIXSocket.open(Paths.control_socket.to_s) do |socket|
+        socket.read_timeout = timeout
+        socket.puts({cmd: "status"}.to_json)
+        socket.gets
+      end
+      reply.try { |text| Status.from_json(text) }
+    rescue Socket::Error | IO::Error | JSON::ParseException
+      nil
+    end
+
     class Server
       @server : UNIXServer
 
