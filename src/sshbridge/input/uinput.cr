@@ -5,6 +5,7 @@ module SSHBridge::Input
   # Tracks held keys and touch slots so `#release` can return it to rest.
   class Uinput
     PATH = "/dev/uinput"
+    private RELEASE_GRACE = 50.milliseconds
 
     @held = Set(UInt16).new
     @touches = Set(Int32).new
@@ -36,9 +37,10 @@ module SSHBridge::Input
       @file.write(Slice.new(pointerof(event).as(UInt8*), Linux::EVENT_SIZE))
     end
 
-    # Lifts every touch and releases every held key and button.
-    def release : Nil
-      return if @held.empty? && @touches.empty?
+    # Lifts every touch and releases every held key and button. Returns
+    # whether anything was held.
+    def release : Bool
+      return false if @held.empty? && @touches.empty?
       slot_before = @slot
       @touches.dup.each do |slot|
         write(Linux::EV_ABS, Linux::ABS_MT_SLOT, slot)
@@ -47,9 +49,15 @@ module SSHBridge::Input
       @held.dup.each { |code| write(Linux::EV_KEY, code, 0) }
       write(Linux::EV_ABS, Linux::ABS_MT_SLOT, slot_before) if @slot != slot_before
       write(Linux::EV_SYN, Linux::SYN_REPORT, 0)
+      true
     end
 
+    # Releases what is held, then destroys the device.
     def close : Nil
+      # Readers get ENODEV before any queued event once the device is gone,
+      # so give them time to read the releases. libinput otherwise keeps a
+      # key held on the touchpad's disable-while-typing and ignores touches.
+      sleep RELEASE_GRACE if release
       LibInput.ioctl(@file.fd, Linux::UI_DEV_DESTROY)
       @file.close
     rescue IO::Error
