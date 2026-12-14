@@ -73,6 +73,8 @@ module SSHBridge::Input
     ABS_X              =  0x00_u16
     ABS_Y              =  0x01_u16
     ABS_MT_SLOT        =  0x2f_u16
+    ABS_MT_FIRST       =  0x2f_u16
+    ABS_MT_LAST        =  0x3f_u16
     ABS_MT_TRACKING_ID =  0x39_u16
     ABS_MT_POSITION_X  =  0x35_u16
     ABS_MT_POSITION_Y  =  0x36_u16
@@ -111,6 +113,11 @@ module SSHBridge::Input
 
     def self.eviocgbit(type : Int, size : Int) : UInt64
       ioc(READ, 'E', 0x20 + type, size)
+    end
+
+    # EVIOCGMTSLOTS: a u32 axis code followed by one s32 value per slot.
+    def self.eviocgmtslots(size : Int) : UInt64
+      ioc(READ, 'E', 0x0a, size)
     end
 
     def self.eviocgabs(code : Int) : UInt64

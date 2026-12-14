@@ -68,6 +68,63 @@ module SSHBridge::Input
       buffer
     end
 
+    # The current absolute-axis state as events ending in `SYN_REPORT`, so a
+    # peer's copy of the device that missed events while input was local
+    # catches up: every slot's values, then the current slot, then the
+    # single-touch axes. Tracking IDs are left out; the peer lifted its
+    # touches on release, and a finger down now stays ignored until lifted.
+    def abs_state : Array(LibInput::Event)
+      codes = @caps.abs.keys
+      axes = codes.reject { |code| mt?(code) }.to_h { |code| {code, abs_value(code)} }
+      slots = {} of UInt16 => Array(Int32)
+      slot = nil
+      if (info = @caps.abs[Linux::ABS_MT_SLOT]?)
+        count = info[2] + 1
+        codes.each do |code|
+          slots[code] = mt_values(code, count) if mt?(code) && code != Linux::ABS_MT_SLOT && code != Linux::ABS_MT_TRACKING_ID
+        end
+        slot = abs_value(Linux::ABS_MT_SLOT)
+      end
+      Evdev.abs_events(axes, slots, slot)
+    end
+
+    # Builds the events of `#abs_state` from single-touch *axes* (code =>
+    # value), per-slot *slots* (code => one value per slot) and the current
+    # *slot*.
+    def self.abs_events(axes : Hash(UInt16, Int32), slots : Hash(UInt16, Array(Int32)), slot : Int32?) : Array(LibInput::Event)
+      events = [] of LibInput::Event
+      count = slots.each_value.max_of?(&.size) || 0
+      count.times do |index|
+        events << event(Linux::EV_ABS, Linux::ABS_MT_SLOT, index)
+        slots.each { |code, values| events << event(Linux::EV_ABS, code, values[index]) if index < values.size }
+      end
+      events << event(Linux::EV_ABS, Linux::ABS_MT_SLOT, slot) if slot
+      axes.each { |code, value| events << event(Linux::EV_ABS, code, value) }
+      events << event(Linux::EV_SYN, Linux::SYN_REPORT, 0)
+      events
+    end
+
+    private def self.event(type : UInt16, code : UInt16, value : Int32) : LibInput::Event
+      LibInput::Event.new(type: type, code: code, value: value)
+    end
+
+    private def mt?(code : UInt16) : Bool
+      Linux::ABS_MT_FIRST <= code <= Linux::ABS_MT_LAST
+    end
+
+    private def abs_value(code : UInt16) : Int32
+      info = LibInput::AbsInfo.new
+      Linux.ioctl(fd, Linux.eviocgabs(code), pointerof(info), "EVIOCGABS")
+      info.value
+    end
+
+    private def mt_values(code : UInt16, count : Int32) : Array(Int32)
+      buffer = Slice(Int32).new(count + 1)
+      buffer[0] = code.to_i32
+      Linux.ioctl(fd, Linux.eviocgmtslots(buffer.bytesize), buffer.to_unsafe, "EVIOCGMTSLOTS")
+      buffer[1, count].to_a
+    end
+
     def grab(on : Bool) : Nil
       return if on == @grabbed
       Linux.ioctl(fd, Linux::EVIOCGRAB, on ? 1 : 0, "grab #{@caps.name}")

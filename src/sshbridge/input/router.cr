@@ -239,6 +239,7 @@ module SSHBridge::Input
         @devices.each_value do |device|
           device.reset_motion
           grab(device)
+          sync(device) unless target == LOCAL
         end
         log "input goes to #{target}"
         carry_clipboard(previous, target)
@@ -262,6 +263,16 @@ module SSHBridge::Input
 
     private def grab(device : Device) : Nil
       device.evdev.grab(!device.clone.nil? || @active != LOCAL)
+    rescue ex : RuntimeError
+      log "#{device.evdev.caps.name}: #{ex.message}"
+    end
+
+    # Brings the peer's copy of a touchpad up to date: while input was local
+    # it missed the slot and axis changes the kernel reports only once, and
+    # would put the next touches in the wrong slot or see them jump.
+    private def sync(device : Device) : Nil
+      return unless device.evdev.kind.touchpad?
+      route(device, device.evdev.abs_state)
     rescue ex : RuntimeError
       log "#{device.evdev.caps.name}: #{ex.message}"
     end
