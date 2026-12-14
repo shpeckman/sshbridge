@@ -1,33 +1,49 @@
 module SSHBridge
   # :nodoc:
   #
-  # Updates the installed binary from the git checkout it was built from.
+  # Updates the installed binary from the GitHub releases, through the
+  # installer each release carries (the one users pipe from curl to sh).
   module Update
     extend self
 
-    # Checkout this binary was compiled from.
-    SOURCE = Path[{{ __DIR__ }}, "..", "..", ".."].normalize
+    # Release page of the project.
+    RELEASES = "https://github.com/shpeckman/sshbridge/releases"
+
+    # Command that installs the newest release.
+    INSTALL_COMMAND = "curl -fsSL #{RELEASES}/latest/download/install.sh | sh"
 
     # Returns the version installed afterwards.
     def run : String
-      unless Dir.exists?(SOURCE / ".git")
-        raise Error.new("source checkout #{SOURCE} not found; clone sshbridge there again and run: make install")
-      end
-      Service.execute(["git", "-C", SOURCE.to_s, "pull", "--ff-only"], false)
-      latest = shard_version
-      if latest == VERSION
+      latest = latest_release || raise Error.new("cannot look up the newest release at #{RELEASES}")
+      unless newer?(latest, VERSION)
         puts "sshbridge #{VERSION} is up to date"
         return VERSION
       end
       Askpass.prepare || raise Error.new("installing needs sudo: run this in a terminal or install ksshaskpass")
-      Service.execute(["make", "-C", SOURCE.to_s, "install", "clean"], false)
+      install(latest)
       Service.restart if File.exists?(Paths.user_unit)
       puts "Updated sshbridge #{VERSION} -> #{latest}"
       latest
     end
 
-    # Installer for the Claude Code and Kimi Code plugins in the checkout.
-    INSTALLER = SOURCE / "plugin" / "install.sh"
+    # Runs release *version*'s installer, which asks sudo for the password.
+    private def install(version : String) : Nil
+      script = File.tempfile("sshbridge-install", ".sh", &.close)
+      url = "#{RELEASES}/download/v#{version}/install.sh"
+      raise Error.new("cannot download #{url}") unless curl(["-o", script.path, url])
+      status = Process.run("sh", [script.path], env: {"SSHBRIDGE_VERSION" => version, "SSHBRIDGE_UPDATE" => "1"},
+        input: :inherit, output: :inherit, error: :inherit)
+      raise Error.new("installing sshbridge #{version} failed (exit #{status.exit_code})") unless status.success?
+    ensure
+      script.try &.delete
+    end
+
+    # Installer for the Claude Code and Kimi Code plugins, which the release
+    # installer and `make install` put in PREFIX/share/sshbridge.
+    private def installer : Path
+      binary = Process.executable_path || raise Error.new("cannot locate the sshbridge binary")
+      Path[binary].parent.parent / "share" / "sshbridge" / "plugin" / "install.sh"
+    end
 
     # Exit status of the installer when neither agent is installed.
     NO_AGENT = 3
@@ -35,9 +51,10 @@ module SSHBridge
     # Installs or updates the agent plugins here; returns what it did
     # ("updated (Claude Code, Kimi Code)").
     def plugins : String
-      raise Error.new("#{INSTALLER} not found; update the checkout: sshbridge update") unless File.exists?(INSTALLER)
+      path = installer
+      raise Error.new("#{path} not found; reinstall sshbridge: #{INSTALL_COMMAND}") unless File.exists?(path)
       output = IO::Memory.new
-      status = Process.run(INSTALLER.to_s, output: output, error: output)
+      status = Process.run(path.to_s, output: output, error: output)
       lines = output.to_s.lines.map(&.strip).reject(&.empty?)
       return "skipped: neither Claude Code nor Kimi Code is installed" if status.exit_code == NO_AGENT
       raise Error.new("plugins failed: #{lines.last? || "exit #{status.exit_code}"}") unless status.success?
@@ -50,26 +67,24 @@ module SSHBridge
       version.matches?(/\A\d{1,4}\.\d{1,4}\.\d{1,4}\z/)
     end
 
-    # Newest `vX.Y.Z` tag in `git ls-remote --tags` *output*.
-    def newest_tag(output : String) : String?
-      output.lines
-        .compact_map { |line| line.match(/\trefs\/tags\/v(\S+)\z/).try(&.[1]) }
-        .select { |version| release?(version) }
-        .max_by? { |version| SemanticVersion.parse(version) }
+    # Version in the URL of a release page such as ".../releases/tag/v0.1.12".
+    def release_tag(url : String) : String?
+      version = url.match(/\/releases\/tag\/v([^\/\s]+)\z/).try(&.[1]) || return
+      version if release?(version)
     end
 
-    # Stores the newest release on the checkout's remote; keeps the last
-    # record when the checkout or the network is unavailable.
-    def record_latest : Nil
-      return unless Dir.exists?(SOURCE / ".git")
+    # Newest release on GitHub, nil when GitHub is unreachable.
+    def latest_release : String?
       output = IO::Memory.new
-      status = Process.run("git", ["-C", SOURCE.to_s, "ls-remote", "--tags", "--refs", "origin"],
-        env: {"GIT_TERMINAL_PROMPT" => "0", "GIT_SSH_COMMAND" => "ssh -o BatchMode=yes"},
-        output: output, error: Process::Redirect::Close)
-      return unless status.success?
-      latest = newest_tag(output.to_s) || return
+      release_tag(output.to_s) if curl(["-o", "/dev/null", "-w", "%{url_effective}", "#{RELEASES}/latest"], output)
+    end
+
+    # Stores the newest release; keeps the last record when GitHub is
+    # unreachable.
+    def record_latest : Nil
+      latest = latest_release || return
       Files.write(Paths.latest_release, "#{latest}\n", 0o644)
-    rescue ex : IO::Error | File::NotFoundError
+    rescue ex : IO::Error | File::Error
       Log.warn { "release check failed: #{ex.message}" }
     end
 
@@ -88,13 +103,11 @@ module SSHBridge
       false
     end
 
-    private def shard_version : String
-      output = IO::Memory.new
-      status = Process.run("shards", ["version", SOURCE.to_s], output: output)
-      raise Error.new("cannot read the version in #{SOURCE}") unless status.success?
-      output.to_s.strip
-    rescue ex : File::NotFoundError | IO::Error
-      raise Error.new("cannot run shards: #{ex.message}")
+    private def curl(args : Array(String), output : IO? = nil) : Bool
+      Process.run("curl", ["-fsSL", "--max-time", "60"] + args,
+        output: output || Process::Redirect::Close, error: Process::Redirect::Close).success?
+    rescue File::NotFoundError | IO::Error
+      false
     end
   end
 end

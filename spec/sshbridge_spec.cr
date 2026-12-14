@@ -179,10 +179,11 @@ describe SSHBridge::Beacon do
 end
 
 describe SSHBridge::Update do
-  it "picks the newest release tag from git ls-remote output" do
-    output = "aaa\trefs/tags/v0.1.9\nbbb\trefs/tags/v0.1.11\nccc\trefs/tags/v0.1.10\nddd\trefs/tags/peerbox--v9.0.0\neee\trefs/tags/vnext\n"
-    SSHBridge::Update.newest_tag(output).should eq("0.1.11")
-    SSHBridge::Update.newest_tag("").should be_nil
+  it "reads the release version from a release page URL" do
+    SSHBridge::Update.release_tag("https://github.com/shpeckman/sshbridge/releases/tag/v0.1.11").should eq("0.1.11")
+    SSHBridge::Update.release_tag("https://github.com/shpeckman/sshbridge/releases/tag/vnext").should be_nil
+    SSHBridge::Update.release_tag("https://github.com/shpeckman/sshbridge/releases").should be_nil
+    SSHBridge::Update.release_tag("").should be_nil
   end
 
   it "compares release versions numerically" do

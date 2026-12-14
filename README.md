@@ -9,8 +9,9 @@ touchpad with its peers (see Input sharing).
 
 ## Requirements
 
-- Linux with systemd, OpenSSH client and server (`sshd` running), `rsync`
-- Crystal >= 1.21 to build
+- Linux x86_64 with systemd, OpenSSH client and server (`sshd` running),
+  `rsync`, `curl`
+- Crystal >= 1.21 to build from source
 - Both machines on the same LAN (UDP broadcast), or both on one
   [Tailscale](https://tailscale.com) tailnet for use away from home
 - `wl-clipboard` on Wayland to relay copied images and files (text works
@@ -22,9 +23,25 @@ touchpad with its peers (see Input sharing).
 ## Install
 
 ```sh
-make install          # builds and installs /usr/local/bin/sshbridge and shell completions (sudo)
+curl -fsSL https://github.com/shpeckman/sshbridge/releases/latest/download/install.sh | sh
 sshbridge enable      # sets up this machine
 ```
+
+The installer downloads the newest release (a static binary), checks its
+SHA-256 and installs, through sudo:
+
+- `/usr/local/bin/sshbridge`
+- the bash, zsh and fish completions under `/usr/local/share`
+- `/usr/local/share/sshbridge/`: the agent plugin and `config.example.yml`
+
+It also writes `~/.config/sshbridge/config.yml` from the example when you
+have none; an existing config is never touched. Rerunning it reinstalls.
+`SSHBRIDGE_VERSION=X.Y.Z` installs that release, `PREFIX=DIR` another prefix
+than `/usr/local`. `sshbridge update` installs newer releases later.
+
+From source (development): `make install` builds with Crystal and installs
+the same files; `make dist` builds the static release tarball in an Alpine
+container, as the release workflow does for each `vX.Y.Z` tag.
 
 `sshbridge enable` performs every step that is not done yet and prints `ok`,
 `done` or `skipped` per step, so rerunning it is safe:
@@ -43,8 +60,12 @@ confirmation. `update`, `login` and `reboot` use the same dialog for their
 sudo password when no terminal is attached.
 
 `sshbridge disable` stops and removes the service and closes 24801/udp and
-24802/tcp again. sshd and port 22 stay as they are. `make uninstall` runs
-`disable` and removes the binary.
+24802/tcp again. sshd and port 22 stay as they are. To remove sshbridge
+afterwards: `sudo rm -rf /usr/local/bin/sshbridge /usr/local/share/sshbridge
+/usr/local/share/bash-completion/completions/sshbridge
+/usr/local/share/zsh/site-functions/_sshbridge
+/usr/local/share/fish/vendor_completions.d/sshbridge.fish` (or `make
+uninstall` in a checkout, which runs `disable` first).
 
 ## Pairing
 
@@ -92,7 +113,7 @@ A first word that names a paired peer is always taken as PEER; write
 | `sshbridge enable [-l\|--linger] [-i\|--input]` | Sets up service, sshd, firewall (see Install); with `--input` or an `input:` section also input device access (see Input sharing) |
 | `sshbridge disable` | Removes the service, closes discovery/pairing ports |
 | `sshbridge restart [-f\|--force]` | Checks the config, restarts the service and waits up to 5 s until the daemon answers; on failure prints the last log lines. Refuses while jobs are active unless `--force` |
-| `sshbridge update [-f\|--force] [-p\|--plugins]` | Pulls the checkout it was built from, rebuilds and installs (sudo) if the version changed, then restarts the service. Only this machine: run it on each peer yourself. With `--plugins` also runs `plugin/install.sh` here (Claude Code and Kimi Code plugins, including peerbox). Refuses while jobs are active unless `--force` |
+| `sshbridge update [-f\|--force] [-p\|--plugins]` | Installs the newest GitHub release with the release installer (sudo) when it is newer than this binary, then restarts the service. Only this machine: run it on each peer yourself. With `--plugins` also runs `/usr/local/share/sshbridge/plugin/install.sh` here (Claude Code and Kimi Code plugins, including peerbox). Refuses while jobs are active unless `--force` |
 | `sshbridge status [-p\|--paired] [--json]` | Daemon uptime, service and sshd state, every discovered or paired peer: route (`lan`, `tailnet` or `offline`), address, link state, latency; a peer's last error appears on a line under it. `--paired` lists paired peers with login, Tailscale address and pairing date |
 | `sshbridge pair [PEER\|IP]` | Waits for a request, or pairs with PEER |
 | `sshbridge unpair PEER` | Revokes PEER's key and forgets it (run on both sides) |
@@ -173,7 +194,8 @@ Claude Code:
 /plugin install sshbridge@sshbridge
 ```
 
-From a shell, `plugin/install.sh` installs the plugin, or updates it, for
+From a shell, `sshbridge update --plugins` (or
+`/usr/local/share/sshbridge/plugin/install.sh`) installs the plugin, or updates it, for
 each of Claude Code and Kimi Code CLI that is installed. Claude Code gets the
 newest commit on GitHub with auto-update turned on for the marketplace;
 restart its sessions afterwards. Claude Code auto-updates third-party
@@ -192,17 +214,18 @@ an inbox shared by Claude Code sessions on your paired machines:
 /plugin install peerbox@sshbridge
 ```
 
-Kimi Code CLI, from a clone: run `plugin/install.sh`, then `/plugins reload`
-in open sessions. It copies `plugin/` to
+Kimi Code CLI: run `sshbridge update --plugins`, then `/plugins reload` in
+open sessions. It copies the installed plugin
+(`/usr/local/share/sshbridge/plugin`) to
 `~/.kimi-code/plugins/managed/sshbridge` (`$KIMI_CODE_HOME` when set) and
-registers it. Kimi has no marketplace; after `git pull`, rerun it to update.
+registers it. Kimi has no marketplace; rerun it after each update.
 
 The agent never pairs, enables or opens interactive shells; those stay with
 you. `sshbridge context` prints the text the hook injects (`--json` wraps it
 in the SessionStart hook JSON Kimi needs): one line per paired
 peer, noting a peer whose sshbridge version differs, and a line asking you to
 run `sshbridge update` when a newer release exists. The daemon looks up the
-newest `vX.Y.Z` tag on the checkout's remote at start and once a day; LAN
+newest GitHub release at start and once a day; LAN
 beacons carry each daemon's version.
 
 ## Shell completion
@@ -212,7 +235,7 @@ and remote paths (over ssh, 3 s timeout). fish and zsh show a description
 next to each candidate: the command's summary, a peer's route (`peer, lan`),
 an action's arguments, a job's state and label, a share's path.
 
-`make install` puts the scripts where the shells load them on their own
+The installer (and `make install`) puts the scripts where the shells load them on their own
 (`$(PREFIX)/share/bash-completion/completions/sshbridge`,
 `$(PREFIX)/share/zsh/site-functions/_sshbridge`,
 `$(PREFIX)/share/fish/vendor_completions.d/sshbridge.fish`). Without those
@@ -347,7 +370,9 @@ mainframe's `~/src`. `dock run` follows the same rules.
 
 ## Configuration
 
-Optional `~/.config/sshbridge/config.yml`:
+Optional `~/.config/sshbridge/config.yml` (the installer writes it with
+every setting commented out; `/usr/local/share/sshbridge/config.example.yml`
+keeps a copy):
 
 ```yaml
 name: laptop            # peer name, default: hostname (lowercase, a-z 0-9 -)
@@ -507,6 +532,9 @@ How it syncs:
 | `~/.ssh/sshbridge_ed25519` | Client key used for peers |
 | `~/.ssh/authorized_keys` | One line per peer, tagged `sshbridge:<name>` |
 | `~/.ssh/config` | Gets `Include ~/.config/sshbridge/ssh_config` on first pairing |
+| `/usr/local/bin/sshbridge` | The binary |
+| `/usr/local/share/sshbridge/` | Agent plugin and `config.example.yml` |
+| `~/.config/sshbridge/config.yml` | Configuration |
 | `~/.config/sshbridge/peers.json` | Paired peers |
 | `~/.config/sshbridge/ssh_config` | Generated `Host` blocks (regenerated; do not edit) |
 | `~/.config/sshbridge/known_hosts` | Pinned host keys of peers |

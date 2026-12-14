@@ -4,7 +4,7 @@ module SSHBridge
   # Graphical password prompts for sudo when no terminal is attached, as when
   # a coding agent runs sshbridge. Without a terminal sudo runs
   # `$SUDO_ASKPASS` by itself, so pointing that at a helper such as
-  # ksshaskpass covers sudo in child processes like `make install` too.
+  # ksshaskpass covers sudo in child processes like the release installer too.
   module Askpass
     extend self
 

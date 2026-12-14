@@ -1,0 +1,25 @@
+# sshbridge configuration. Every setting is optional; the commented values
+# are the defaults. Uncomment a line to change it, then run: sshbridge restart
+# See the README (Configuration) for details.
+
+#name: laptop            # peer name, default: hostname (lowercase, a-z 0-9 -)
+#discovery_port: 24801   # UDP
+#pair_port: 24802        # TCP
+#announce_interval: 5    # seconds; peers go offline after 3 missed beacons
+#ssh_port: 22            # port of this machine's sshd, announced to peers
+#inbox: Downloads        # default send/get directory, relative to home
+#peer: mainframe         # peer used when a command names none (default: the only paired peer)
+#max_jobs: 2             # background jobs running at once per peer
+#clipboard: true         # mirror the clipboard to connected peers
+#notifications: true     # mirror desktop notifications to connected peers
+
+# Share this machine's keyboard and pointer with its peers (see Input sharing).
+#input:
+#  hotkey: ctrl+alt+space
+
+# Port forwards, kept up with the peer's connection.
+#forwards:
+#  - {peer: mainframe, port: 11434}                # this machine's :11434 -> mainframe:11434
+#  - {peer: mainframe, port: 8888, to: 8080}       # :8888 -> mainframe:8080
+#  - {peer: mainframe, kind: remote, port: 3000}   # mainframe's :3000 -> this machine's :3000
+#  - {peer: mainframe, kind: socks, port: 1080}    # SOCKS proxy on :1080 through mainframe

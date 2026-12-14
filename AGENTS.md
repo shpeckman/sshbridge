@@ -6,7 +6,13 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
 
 ## Install / invoke
 
-- Build and install: `make install` (sudo for `/usr/local/bin/sshbridge` and the bash, zsh and fish completions under `/usr/local/share`).
+- Install: `curl -fsSL https://github.com/shpeckman/sshbridge/releases/latest/download/install.sh | sh`
+  (Linux x86_64; static binary to `/usr/local/bin/sshbridge`, bash, zsh and
+  fish completions under `/usr/local/share`, agent plugin and
+  `config.example.yml` in `/usr/local/share/sshbridge`, via sudo;
+  `~/.config/sshbridge/config.yml` from the example when missing).
+  `SSHBRIDGE_VERSION=X.Y.Z` pins a release. From a source checkout:
+  `make install` installs the same files.
 - Set up: `sshbridge enable [--linger] [--input]` writes and starts the systemd user
   service, enables sshd and opens firewall ports. With `--input` or an
   `input:` section in the config it also installs a udev rule for
@@ -15,10 +21,12 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
   use sudo; without a terminal sudo asks for the password in a dialog on the
   user's screen (ksshaskpass or another ssh-askpass helper) instead, and
   without a helper root steps are skipped. Rerunning is safe. Undo: `sshbridge disable`.
-- Update to the newest version: `sshbridge update` (git pull in the checkout the
-  binary was built from, `make install` via sudo, restart; without a TTY the sudo password comes from a dialog).
+- Update to the newest version: `sshbridge update` (runs the newest GitHub
+  release's `install.sh` when it is newer, sudo, restart; prints
+  `sshbridge X is up to date` or `Updated sshbridge X -> Y`; without a TTY the
+  sudo password comes from a dialog). Needs `curl`.
   It updates this machine only; update a peer by running it there.
-  `--plugins` (`-p`) also runs `plugin/install.sh` here (Claude Code plugins
+  `--plugins` (`-p`) also runs `/usr/local/share/sshbridge/plugin/install.sh` here (Claude Code plugins
   from the `sshbridge` marketplace, peerbox included, and the Kimi Code
   plugin); prints `Plugins updated (...)`, exit 1 when it failed. Restart
   agent sessions or `/reload-plugins` afterwards.
@@ -41,18 +49,18 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
 (`- NAME: USER@ADDRESS, ROUTE`, plus `, runs sshbridge X (this machine Y)` when
 the peer's LAN beacon reports another version) or nothing, and
 `sshbridge X is installed; Y is available. Tell the user to run: sshbridge update`
-when the daemon's daily check of the checkout's remote tags found a newer
+when the daemon's daily check of the GitHub releases found a newer
 release (stored in `~/.local/state/sshbridge/latest`). The update needs sudo
 here; the user types the password in a dialog, so ask before running it. Claude Code installs it from the
 repository marketplace (`.claude-plugin/marketplace.json`, plugin
-`sshbridge@sshbridge`). `plugin/install.sh` installs or updates it
+`sshbridge@sshbridge`). `/usr/local/share/sshbridge/plugin/install.sh` (`plugin/install.sh` in a checkout) installs or updates it
 non-interactively for each of Claude Code and Kimi Code that is installed
 (needs python3; exit 2 on arguments, exit 1 when neither is found). Claude
 Code: from GitHub, with `"autoUpdate": true` on the `sshbridge` marketplace in
 `~/.claude/settings.json`; restart sessions afterwards. Kimi Code: copies
 `plugin/` to `${KIMI_CODE_HOME:-~/.kimi-code}/plugins/managed/sshbridge` and
 registers it in `plugins/installed.json`; `/plugins reload` in open sessions,
-rerun after `git pull` to update. With auto-update on, Claude Code
+rerun (`sshbridge update --plugins`) after each update. With auto-update on, Claude Code
 updates both plugins in the background and loads them on the next launch or
 `/reload-plugins`; it never updates the `sshbridge` binary.
 The marketplace also lists `peerbox@sshbridge` (source: GitHub

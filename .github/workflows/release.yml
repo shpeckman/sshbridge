@@ -1,0 +1,29 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the static x86_64 tarball
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e TAG="$GITHUB_REF_NAME" crystallang/crystal:latest-alpine sh -euc '
+            apk add --no-cache make tar yaml-static openssl-libs-static zlib-static pcre2-static
+            [ "v$(shards version)" = "$TAG" ] || { echo "tag $TAG does not match shard.yml $(shards version)" >&2; exit 1; }
+            make dist
+          '
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS dist/install.sh \
+            --title "sshbridge ${GITHUB_REF_NAME#v}" --generate-notes

@@ -29,7 +29,7 @@ module SSHBridge
         notes: "Checks the config first and waits until the daemon is up.",
         flags: [FORCE]) { |inv| CLI.restart(inv.flag?("force")) },
       Command.new("update", "[-f] [-p]", "Update this machine", group: Group::Setup,
-        notes: "Pulls, rebuilds, installs and restarts sshbridge on this machine; peers are not touched.\nWith --plugins, also installs or updates the Claude Code and Kimi Code plugins here.",
+        notes: "Installs the newest GitHub release (sudo) when it is newer and restarts sshbridge on this machine; peers are not touched.\nWith --plugins, also installs or updates the Claude Code and Kimi Code plugins here.",
         flags: [FORCE, Flag.new('p', "plugins", nil, "Also update the agent plugins")],
         examples: ["sshbridge update", "sshbridge update -p     # sshbridge and the agent plugins"]) { |inv| CLI.update(inv.flag?("force"), inv.flag?("plugins")) },
       Command.new("doctor", "", "Diagnose setup and peers", group: Group::Setup,

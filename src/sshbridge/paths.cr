@@ -70,7 +70,7 @@ module SSHBridge
       Path[base, "sshbridge"]
     end
 
-    # Newest release tag the daemon found on the checkout's remote.
+    # Newest release the daemon found on GitHub.
     def latest_release : Path
       state_dir / "latest"
     end
