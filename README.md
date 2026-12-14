@@ -92,7 +92,7 @@ A first word that names a paired peer is always taken as PEER; write
 | `sshbridge enable [-l\|--linger] [-i\|--input]` | Sets up service, sshd, firewall (see Install); with `--input` or an `input:` section also input device access (see Input sharing) |
 | `sshbridge disable` | Removes the service, closes discovery/pairing ports |
 | `sshbridge restart [-f\|--force]` | Checks the config, restarts the service and waits up to 5 s until the daemon answers; on failure prints the last log lines. Refuses while jobs are active unless `--force` |
-| `sshbridge update [-f\|--force] [-p\|--plugins]` | Pulls the checkout it was built from, rebuilds and installs (sudo) if the version changed, then restarts the service, then updates each reachable paired peer that runs another version (sudo on the peer: asked on the terminal, or in a dialog here without one). With `--plugins` also runs `plugin/install.sh` here and on each reachable peer (Claude Code and Kimi Code plugins, including peerbox). Refuses while jobs are active unless `--force`; exit 1 when a peer failed |
+| `sshbridge update [-f\|--force] [-p\|--plugins]` | Pulls the checkout it was built from, rebuilds and installs (sudo) if the version changed, then restarts the service. Only this machine: run it on each peer yourself. With `--plugins` also runs `plugin/install.sh` here (Claude Code and Kimi Code plugins, including peerbox). Refuses while jobs are active unless `--force` |
 | `sshbridge status [-p\|--paired] [--json]` | Daemon uptime, service and sshd state, every discovered or paired peer: route (`lan`, `tailnet` or `offline`), address, link state, latency; a peer's last error appears on a line under it. `--paired` lists paired peers with login, Tailscale address and pairing date |
 | `sshbridge pair [PEER\|IP]` | Waits for a request, or pairs with PEER |
 | `sshbridge unpair PEER` | Revokes PEER's key and forgets it (run on both sides) |
@@ -181,7 +181,7 @@ marketplaces only when asked: after a `/plugin marketplace add`, turn it on
 under `/plugin` → Marketplaces, or set `"autoUpdate": true` on the `sshbridge`
 entry of `extraKnownMarketplaces` in `~/.claude/settings.json`. Plugin updates
 do not touch the `sshbridge` binary; see `sshbridge update`, whose
-`--plugins` updates both on every machine. To try a local
+`--plugins` updates both on the machine it runs on. To try a local
 clone, run `claude --plugin-dir /path/to/sshbridge/plugin` for one session;
 adding a clone as a marketplace pins its path in your settings.
 

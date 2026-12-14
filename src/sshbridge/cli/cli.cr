@@ -28,8 +28,8 @@ module SSHBridge
       Command.new("restart", "[-f]", "Restart the daemon", group: Group::Setup,
         notes: "Checks the config first and waits until the daemon is up.",
         flags: [FORCE]) { |inv| CLI.restart(inv.flag?("force")) },
-      Command.new("update", "[-f] [-p]", "Update here and on peers", group: Group::Setup,
-        notes: "Pulls, rebuilds, installs and restarts sshbridge, then updates reachable peers.\nWith --plugins, also installs or updates the Claude Code and Kimi Code plugins on each machine.",
+      Command.new("update", "[-f] [-p]", "Update this machine", group: Group::Setup,
+        notes: "Pulls, rebuilds, installs and restarts sshbridge on this machine; peers are not touched.\nWith --plugins, also installs or updates the Claude Code and Kimi Code plugins here.",
         flags: [FORCE, Flag.new('p', "plugins", nil, "Also update the agent plugins")],
         examples: ["sshbridge update", "sshbridge update -p     # sshbridge and the agent plugins"]) { |inv| CLI.update(inv.flag?("force"), inv.flag?("plugins")) },
       Command.new("doctor", "", "Diagnose setup and peers", group: Group::Setup,
@@ -447,19 +447,10 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
 
     def update(force : Bool, plugins : Bool = false) : Nil
       ensure_idle(force)
-      version = Update.run
-      ok = true
-      if plugins
-        begin
-          puts "Plugins #{Update.plugins}"
-        rescue ex : Error
-          STDERR.puts "sshbridge: #{ex.message}"
-          ok = false
-        end
-      end
-      ok = Update.peers(version, force, plugins) && ok
-      puts "Restart agent sessions or run /reload-plugins to load the plugins." if plugins
-      exit 1 unless ok
+      Update.run
+      return unless plugins
+      puts "Plugins #{Update.plugins}"
+      puts "Restart agent sessions or run /reload-plugins to load the plugins."
     end
 
     # Updates this machine for a peer's `update`; without a terminal the

@@ -16,16 +16,12 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
   user's screen (ksshaskpass or another ssh-askpass helper) instead, and
   without a helper root steps are skipped. Rerunning is safe. Undo: `sshbridge disable`.
 - Update to the newest version: `sshbridge update` (git pull in the checkout the
-  binary was built from, `make install` via sudo, restart; without a TTY the sudo password comes from a dialog),
-  then the same on every reachable paired peer running another version (sudo
-  asked on the peer over `ssh -t`, or without a TTY in a dialog here); prints
-  `PEER: not reached; ...` or `PEER: sshbridge X is up to date` per peer, exit
-  1 when a peer failed. A peer on 0.1.15 or older without a TTY: `ssh -t PEER sshbridge update`.
-  `--plugins` (`-p`) also runs `plugin/install.sh` here and on each reached
-  peer (Claude Code plugins from the `sshbridge` marketplace, peerbox
-  included, and the Kimi Code plugin); prints `Plugins updated (...)` and
-  `PEER: plugins updated (...)` or `PEER: plugins skipped: ...`, exit 1 when
-  one failed. Restart agent sessions or `/reload-plugins` afterwards.
+  binary was built from, `make install` via sudo, restart; without a TTY the sudo password comes from a dialog).
+  It updates this machine only; update a peer by running it there.
+  `--plugins` (`-p`) also runs `plugin/install.sh` here (Claude Code plugins
+  from the `sshbridge` marketplace, peerbox included, and the Kimi Code
+  plugin); prints `Plugins updated (...)`, exit 1 when it failed. Restart
+  agent sessions or `/reload-plugins` afterwards.
 - Restart after config changes: `sshbridge restart`. `restart` and `update`
   refuse while background jobs are active; pass `--force` to interrupt them.
   `restart` exits 1 with log lines if the daemon does not answer within 5 s.
@@ -47,7 +43,7 @@ the peer's LAN beacon reports another version) or nothing, and
 `sshbridge X is installed; Y is available. Tell the user to run: sshbridge update`
 when the daemon's daily check of the checkout's remote tags found a newer
 release (stored in `~/.local/state/sshbridge/latest`). The update needs sudo
-here and on the peers; the user types the passwords in dialogs, so ask before running it. Claude Code installs it from the
+here; the user types the password in a dialog, so ask before running it. Claude Code installs it from the
 repository marketplace (`.claude-plugin/marketplace.json`, plugin
 `sshbridge@sshbridge`). `plugin/install.sh` installs or updates it
 non-interactively for each of Claude Code and Kimi Code that is installed

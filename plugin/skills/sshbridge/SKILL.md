@@ -18,8 +18,8 @@ manages their SSH keys and connections. Peer names are lowercase hostnames.
 - Never run `sshbridge pair`, `enable`, `disable`, `connect`, `config edit` or
   bare `sshbridge PEER`: they need a human at the terminal.
 - Ask before `sshbridge reboot PEER`, `sshbridge login PEER` (restarts PEER's
-  display manager) and `sshbridge update` (sudo password dialogs here and on
-  every peer).
+  display manager) and `sshbridge update` (sudo password dialog; updates
+  this machine only).
 - Never invoke `sshbridge relay`, `context`, `input-sink`, `__share`,
   `__update`, `__plugins`, `__wallet` or `__complete`: peers and hooks call them.
 
