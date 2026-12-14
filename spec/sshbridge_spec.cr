@@ -322,6 +322,47 @@ describe SSHBridge::Job do
     get.argv.last(2).should eq(["pc:x.txt", "/home/me/in/"])
   end
 
+  it "names the copy, compresses off the LAN and reads git's exclude list" do
+    named = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a/x.txt"], "y.txt", named: true)
+    named.argv.last.should eq("pc:y.txt")
+    SSHBridge::Job.transfer(SSHBridge::Job::Kind::Get, "pc", ["x.txt"], "/tmp/y.txt", named: true).argv.last.should eq("/tmp/y.txt")
+    argv = named.argv(Path["/tmp/ex"], compress: false)
+    argv.should_not contain("--compress")
+    argv.should contain("--exclude-from=/tmp/ex")
+    argv.should contain("--exclude=.git")
+    argv.should_not contain("--filter=:- .gitignore")
+    SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a"], "in", all: true).argv.should_not contain("--exclude=.git")
+  end
+
+  it "deletes into a trash directory fixed at creation" do
+    job = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a/"], "in", delete: true)
+    trash = job.trash.not_nil!
+    trash.should start_with(".sshbridge-trash/")
+    job.argv.should contain("--delete")
+    job.argv.should contain("--backup-dir=#{trash}")
+    job.argv.should contain("--exclude=/.sshbridge-trash/")
+    SSHBridge::Job.from_json(job.to_json).trash.should eq(trash)
+    SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a/"], "in").argv.should_not contain("--delete")
+  end
+
+  it "lists files instead of copying on a dry run" do
+    argv = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a"], "in").argv(dry_run: true)
+    argv.should contain("--dry-run")
+    argv.should_not contain("--info=flist2,progress2")
+  end
+
+  it "tracks scanning and explains missing sources" do
+    job = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Get, "pc", ["nope"], "/tmp")
+    job.state = SSHBridge::Job::State::Running
+    job.progress(" 1200 files...").should be_true
+    job.detail.should eq("scanning 1200 files")
+    job.explain(%(rsync: [sender] link_stat "/home/u/nope" failed: No such file or directory (2))).should eq("pc:/home/u/nope: no such file or directory")
+    job.explain("connection closed").should eq("connection closed")
+    job.skipped = 3
+    job.state = SSHBridge::Job::State::Done
+    job.detail.should end_with(", 3 ignored by git (-a includes them)")
+  end
+
   it "builds ssh argv for run" do
     job = SSHBridge::Job.remote("pc", ["uptime", "-p"])
     job.argv.first.should eq("ssh")
@@ -512,6 +553,14 @@ describe SSHBridge::Copy do
     plan.destination.should eq(".")
   end
 
+  it "names the copy for one source and a destination without trailing slash" do
+    SSHBridge::Copy.parse(%w(a.txt mainframe:b.txt)).named?.should be_true
+    SSHBridge::Copy.parse(%w(mainframe:a.txt b.txt)).named?.should be_true
+    SSHBridge::Copy.parse(%w(a.txt mainframe:docs/)).named?.should be_false
+    SSHBridge::Copy.parse(%w(a.txt mainframe:)).named?.should be_false
+    SSHBridge::Copy.parse(%w(a.txt b.txt mainframe:docs)).named?.should be_false
+  end
+
   it "treats paths with a slash before the colon as local" do
     SSHBridge::Copy.remote("./a:b").should be_nil
     SSHBridge::Copy.remote("/x:y").should be_nil
@@ -566,5 +615,30 @@ describe SSHBridge::PeerStore do
     store.default("desk").should eq("desk")
     expect_raises(SSHBridge::Error, /which peer\? mainframe, desk/) { store.default(nil) }
     expect_raises(SSHBridge::Error, /not paired/) { store.default("laptop") }
+  end
+end
+
+describe SSHBridge::Ignored do
+  it "anchors git's ignored paths at the transfer root" do
+    output = "/repo/\0build/\0a[1].log\0\0/repo/sub/\0./\0x.tmp\0\0"
+    SSHBridge::Ignored.parse(output).should eq(["/repo/build/", "/repo/a\\[1].log", "/repo/sub/x.tmp"])
+  end
+
+  it "asks git, with negation and nested repositories" do
+    root = Path[Dir.tempdir] / "sshbridge-ignored-#{Random.rand(1_000_000)}"
+    repo = root / "repo"
+    Dir.mkdir_p(repo / "build")
+    Dir.mkdir_p(repo / "inner")
+    File.write(repo / ".gitignore", "*.log\n!keep.log\nbuild/\n")
+    File.write(repo / "inner" / ".gitignore", "*.tmp\n")
+    %w(a.log keep.log build/x inner/y.tmp).each { |name| File.write(repo / name, "") }
+    Process.run("git", ["init", "-q", repo.to_s])
+    Process.run("git", ["init", "-q", (repo / "inner").to_s])
+    job = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", [repo.to_s], "in")
+    SSHBridge::Ignored.list(job).not_nil!.sort.should eq(["/repo/a.log", "/repo/build/", "/repo/inner/y.tmp"])
+    contents = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["#{repo}/"], "in")
+    SSHBridge::Ignored.list(contents).not_nil!.sort.should eq(["/a.log", "/build/", "/inner/y.tmp"])
+  ensure
+    FileUtils.rm_rf(root.to_s) if root
   end
 end

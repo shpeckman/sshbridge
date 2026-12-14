@@ -72,10 +72,16 @@ watch, use the dock instead of `run`:
   — scp syntax over rsync. `PEER:` alone is the peer's inbox (`~/Downloads`).
   Remote paths are relative to the remote home. Always pass `-w` so the exit
   status reports the result.
+  One SOURCE and a DEST without trailing `/` (not an existing directory)
+  names the copy: `cp a.txt PEER:b.txt` writes `b.txt`.
 - `send`/`get` are the same with `PEER PATH... [-t DIR] [-a] [-w]`. Without
   a terminal they queue the job unless `-w`.
-- Files excluded by the sending side's `.gitignore` are skipped; pass `-a`
+- `.git` and files git ignores on the sending side are skipped; pass `-a`
   to copy them. An identical active job is reused, not duplicated.
+- `-n` (dry run) prints what would be copied or deleted, copying nothing.
+  `--delete` removes destination files the source lacks (moved to
+  `.sshbridge-trash/` there); preview it with `-n` first and ask the user
+  before a real `--delete`.
 
 ## Share
 

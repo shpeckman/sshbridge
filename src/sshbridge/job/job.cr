@@ -26,10 +26,19 @@ module SSHBridge
       end
     end
 
-    RSYNC = %w(--archive --partial-dir=.sshbridge-partial --mkpath --human-readable --timeout=120
-      --info=progress2 --no-inc-recursive --compress --compress-choice=zstd --compress-level=1)
-    # Skips what the sending side's .gitignore files exclude.
+    RSYNC = %w(--archive --partial-dir=.sshbridge-partial --mkpath --human-readable --timeout=120 --no-inc-recursive)
+    # Progress and file-list counts while the job runs.
+    PROGRESS_INFO = %w(--info=flist2,progress2)
+    # Names each file instead, for `--dry-run`.
+    LIST_INFO = %w(--dry-run --out-format=%n%L --info=del1)
+    # Worth its CPU off the LAN only.
+    COMPRESS = %w(--compress --compress-choice=zstd --compress-level=1)
+    # Git metadata never moves unless `all` is set.
+    GIT_DIR = "--exclude=.git"
+    # Skips what .gitignore files exclude when the sending side has no git.
     GITIGNORE = "--filter=:- .gitignore"
+    # Where `delete` moves deleted and overwritten files, in the destination.
+    TRASH = ShareTree::TRASH
     # Consecutive attempts without progress before a dropped job fails.
     MAX_ATTEMPTS = 3
     # An attempt that ran this long counts as progress even without output.
@@ -40,6 +49,10 @@ module SSHBridge
     SSH_FAILURE = 255
     # rsync --info=progress2 line: "  1.23G  45%  12.34MB/s    0:00:12 ..."
     PROGRESS = /^\s*(\S+)\s+(\d+)%\s+(\S+\/s)\s+(\d+:\d\d:\d\d)/
+    # rsync --info=flist2 line while it builds the file list: " 1200 files..."
+    SCANNING = /^\s*(\d+) files\.\.\./
+    # rsync's error for a source that does not exist.
+    MISSING = /link_stat "(.+)" failed: No such file or directory/
     # Directory on the peer, relative to its home, holding detached runs.
     RUNS = ".local/state/sshbridge/runs"
     # Stderr line the runner prints once the remote command has ended.
@@ -84,6 +97,14 @@ module SSHBridge
     getter command : Array(String)
     # Whether transfers include files excluded by .gitignore.
     getter all : Bool = false
+    # Whether transfers delete destination files the source lacks.
+    getter delete : Bool = false
+    # Whether the destination names the copy itself rather than a directory
+    # to copy into (scp style: one source, no trailing slash).
+    getter named : Bool = false
+    # Trash directory below the destination for `delete`, fixed at creation
+    # so retries reuse it.
+    getter trash : String?
     property state : State = State::Queued
     property attempts : Int32 = 0
     # Consecutive attempts that dropped without progress.
@@ -99,6 +120,10 @@ module SSHBridge
     property percent : Int32?
     property rate : String?
     property eta : String?
+    # Files listed so far while rsync builds its file list.
+    property scanned : Int32?
+    # Paths git ignores that a transfer left out.
+    property skipped : Int32?
     # Path of a detached run on the peer, relative to its home.
     property remote : String?
     # Bytes of a run's output received so far; a reattach resumes there.
@@ -106,8 +131,9 @@ module SSHBridge
     @[JSON::Field(ignore: true)]
     @baseline : Int64 = 0
 
-    def self.transfer(kind : Kind, peer : String, paths : Array(String), destination : String, all : Bool = false) : Job
-      new(kind, peer, paths, destination, [] of String, all)
+    def self.transfer(kind : Kind, peer : String, paths : Array(String), destination : String,
+                      all : Bool = false, delete : Bool = false, named : Bool = false) : Job
+      new(kind, peer, paths, destination, [] of String, all, delete, named)
     end
 
     def self.remote(peer : String, command : Array(String)) : Job
@@ -115,7 +141,8 @@ module SSHBridge
     end
 
     def initialize(@kind : Kind, @peer : String, @paths : Array(String), @destination : String,
-                   @command : Array(String), @all : Bool = false)
+                   @command : Array(String), @all : Bool = false, @delete : Bool = false, @named : Bool = false)
+      @trash = "#{TRASH}/#{ShareTree.stamp}" if delete
     end
 
     def transfer? : Bool
@@ -124,14 +151,18 @@ module SSHBridge
 
     # Whether *other* asks for the same work.
     def same?(other : Job) : Bool
-      {kind, peer, paths, destination, command, all} == {other.kind, other.peer, other.paths, other.destination, other.command, other.all}
+      {kind, peer, paths, destination, command, all, delete, named} ==
+        {other.kind, other.peer, other.paths, other.destination, other.command, other.all, other.delete, other.named}
     end
 
-    # Program and arguments that carry out the job.
-    def argv : Array(String)
+    # Program and arguments that carry out the job. *excludes* is the file
+    # `Ignored.write` produced (nil: rsync reads .gitignore files itself);
+    # *dry_run* lists what a transfer would change instead.
+    def argv(excludes : Path? = nil, compress : Bool = true, dry_run : Bool = false) : Array(String)
+      target = named ? destination : "#{destination}/"
       case kind
-      in .send? then rsync + paths + ["#{peer}:#{destination}/"]
-      in .get?  then rsync + paths.map { |path| "#{peer}:#{path}" } + ["#{destination}/"]
+      in .send? then rsync(excludes, compress, dry_run) + paths + ["#{peer}:#{target}"]
+      in .get?  then rsync(excludes, compress, dry_run) + paths.map { |path| "#{peer}:#{path}" } + [target]
       in .run?
         script = remote.try { |path| ["sh", "-c", RUNNER, "sshbridge", path, SSH.command(command), received.to_s] }
         ["ssh"] + SSH.args("-T", "-o", "BatchMode=yes", "--", peer, script ? script.join(' ') { |word| SSH.quote(word) } : SSH.command(command))
@@ -151,14 +182,28 @@ module SSHBridge
       @retry_at = nil
       @baseline = received
       @transferred = @rate = @eta = nil
+      @scanned = nil
     end
 
-    # Records an rsync progress line; returns false for any other output.
+    # Records an rsync progress or file-list line; returns false for any
+    # other output.
     def progress(line : String) : Bool
-      return false unless match = PROGRESS.match(line)
-      @transferred, @rate, @eta = match[1], match[3], match[4]
-      @percent = match[2].to_i
+      if match = PROGRESS.match(line)
+        @transferred, @rate, @eta = match[1], match[3], match[4]
+        @percent = match[2].to_i
+      elsif match = SCANNING.match(line)
+        @scanned = match[1].to_i
+      else
+        return false
+      end
       true
+    end
+
+    # Rewrites a failed transfer's first stderr line into a plain message.
+    def explain(error : String?) : String?
+      return error unless transfer? && error
+      match = MISSING.match(error) || return error
+      "#{kind.get? ? "#{peer}:" : ""}#{match[1]}: no such file or directory"
     end
 
     # Whether the current attempt moved data or ran for `STEADY`.
@@ -191,10 +236,10 @@ module SSHBridge
         if kind.run?
           "running #{elapsed(now)}"
         else
-          percent.try { |value| "#{value}%  #{rate}  eta #{eta}" } || "starting"
+          percent.try { |value| "#{value}%  #{rate}  eta #{eta}" } || scanned.try { |count| "scanning #{count} files" } || "starting"
         end
       in .done?
-        transfer? ? "#{transferred || "0"} in #{elapsed(now)}" : "exit 0 in #{elapsed(now)}"
+        transfer? ? "#{transferred || "0"} in #{elapsed(now)}#{ignored}" : "exit 0 in #{elapsed(now)}"
       in .failed?
         error || "exit #{exit_code}"
       in .cancelled?, .interrupted?
@@ -202,9 +247,21 @@ module SSHBridge
       end
     end
 
-    private def rsync : Array(String)
+    # Note on paths git ignored, for `#detail` and dry runs.
+    def ignored : String
+      count = skipped || return ""
+      count > 0 ? ", #{count} ignored by git (-a includes them)" : ""
+    end
+
+    private def rsync(excludes : Path?, compress : Bool, dry_run : Bool) : Array(String)
       args = ["rsync"] + RSYNC
-      args << GITIGNORE unless all
+      args.concat(dry_run ? LIST_INFO : PROGRESS_INFO)
+      args.concat(COMPRESS) if compress
+      unless all
+        args << GIT_DIR
+        args.concat(excludes ? ["--from0", "--exclude-from=#{excludes}"] : [GITIGNORE])
+      end
+      trash.try { |dir| args.concat(["--delete", "--backup", "--backup-dir=#{dir}", "--exclude=/#{TRASH}/"]) }
       args + ["-e", SSH.rsh, "--"]
     end
 

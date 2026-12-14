@@ -7,12 +7,16 @@ module SSHBridge
     extend self
 
     TO       = Flag.new('t', "to", "DIR", "Destination directory (default: inbox)", Arg::LocalPath)
-    ALL      = Flag.new('a', "all", nil, "Include .gitignored files")
+    ALL      = Flag.new('a', "all", nil, "Include .git and files git ignores")
     WAIT     = Flag.new('w', "wait", nil, "Follow the job until it ends (default on a terminal)")
     DETACH   = Flag.new('d', "detach", nil, "Queue the job and return (default without a terminal)")
     FORCE    = Flag.new('f', "force", nil, "Proceed while jobs are active")
     JSON_    = Flag.new(nil, "json", nil, "Print JSON")
     JOB_JSON = Flag.new(nil, "json", nil, "Print the job as JSON (with --wait: when done)")
+    DRY_RUN  = Flag.new('n', "dry-run", nil, "List what would be copied or deleted; copy nothing")
+    DELETE   = Flag.new(nil, "delete", nil, "Delete files the source lacks (moved to .sshbridge-trash/)")
+    # Flags every transfer command takes after its own.
+    TRANSFER = [ALL, DELETE, DRY_RUN, DETACH, WAIT, JOB_JSON]
 
     COMMANDS = [
       Command.new("enable", "[-l] [-i]", "Install service, sshd and firewall rules", group: Group::Setup,
@@ -72,18 +76,18 @@ module SSHBridge
                   Action.new("interrupt", "[PEER]", [Arg::Peer, Arg::None]),
                   Action.new("close", "[PEER]", [Arg::Peer, Arg::None])],
         examples: ["sshbridge dock", "sshbridge dock mainframe ~/src/app", "sshbridge dock run make -j8", "sshbridge dock read", "sshbridge dock close"]) { |inv| CLI.dock(inv.args, inv.value("timeout")) },
-      Command.new("cp", "[-a] [-d|-w] [--json] SOURCE... DEST", "Copy files, scp style", 2, nil, group: Group::Files,
-        notes: "PEER:PATH marks the remote side; PEER: alone is its inbox; :PATH uses the default peer.",
-        flags: [ALL, DETACH, WAIT, JOB_JSON], args: [Arg::Location],
-        examples: ["sshbridge cp report.pdf :     # to the peer's inbox", "sshbridge cp mainframe:logs/ .", "sshbridge cp -d a.iso b.iso :/srv/iso/"]) { |inv| CLI.copy(inv.args, follow?(inv), inv.flag?("all"), inv.flag?("json")) },
-      Command.new("send", "[PEER] [PATH...] [-t DIR] [-a] [-d|-w] [--json]", "Upload to PEER", 1, nil, group: Group::Files,
-        notes: "Without PATH, sends this directory to the same place below the peer's home.",
-        flags: [Flag.new('t', "to", "DIR", "Destination directory on PEER (default: inbox)", Arg::RemotePath), ALL, DETACH, WAIT, JOB_JSON], args: [Arg::Peer, Arg::LocalPath], peer: true,
-        examples: ["sshbridge send photos/ -t Pictures", "sshbridge send     # this directory", "sshbridge send -d mainframe big.iso"]) { |inv| CLI.send(inv.args.first, inv.args[1..], inv.value("to"), follow?(inv), inv.flag?("all"), inv.flag?("json")) },
-      Command.new("get", "[PEER] [PATH...] [-t DIR] [-a] [-d|-w] [--json]", "Download from PEER", 1, nil, group: Group::Files,
-        notes: "Without PATH, fetches the peer's copy of this directory (same place below its home).",
-        flags: [TO, ALL, DETACH, WAIT, JOB_JSON], args: [Arg::Peer, Arg::RemotePath], peer: true,
-        examples: ["sshbridge get notes.txt", "sshbridge get     # this directory", "sshbridge get mainframe logs/ -t /tmp -d"]) { |inv| CLI.get(inv.args.first, inv.args[1..], inv.value("to"), follow?(inv), inv.flag?("all"), inv.flag?("json")) },
+      Command.new("cp", "[-a] [--delete] [-n] [-d|-w] [--json] SOURCE... DEST", "Copy files, scp style", 2, nil, group: Group::Files,
+        notes: "PEER:PATH marks the remote side; PEER: alone is its inbox; :PATH uses the default peer.\nOne SOURCE and a DEST without trailing / that is not a directory: DEST is the copy's name.\nA directory SOURCE ending in / copies its contents; without /, the directory itself.",
+        flags: TRANSFER, args: [Arg::Location],
+        examples: ["sshbridge cp report.pdf :     # to the peer's inbox", "sshbridge cp mainframe:logs/ .", "sshbridge cp notes.txt :notes-old.txt", "sshbridge cp -d a.iso b.iso :/srv/iso/"]) { |inv| CLI.copy(inv.args, Transfer.new(inv, "cp")) },
+      Command.new("send", "[PEER] [PATH...] [-t DIR] [-a] [--delete] [-n] [-d|-w] [--json]", "Upload to PEER", 1, nil, group: Group::Files,
+        notes: "Without PATH, sends this directory to the same place below the peer's home.\nA directory PATH ending in / copies its contents; without /, the directory itself.",
+        flags: [Flag.new('t', "to", "DIR", "Destination directory on PEER (default: inbox)", Arg::RemotePath)] + TRANSFER, args: [Arg::Peer, Arg::LocalPath], peer: true,
+        examples: ["sshbridge send photos/ -t Pictures", "sshbridge send     # this directory", "sshbridge send --delete -n   # preview a mirror", "sshbridge send -d mainframe big.iso"]) { |inv| CLI.send(inv.args.first, inv.args[1..], inv.value("to"), Transfer.new(inv, "send")) },
+      Command.new("get", "[PEER] [PATH...] [-t DIR] [-a] [--delete] [-n] [-d|-w] [--json]", "Download from PEER", 1, nil, group: Group::Files,
+        notes: "Without PATH, fetches the peer's copy of this directory (same place below its home).\nA directory PATH ending in / copies its contents; without /, the directory itself.",
+        flags: [TO] + TRANSFER, args: [Arg::Peer, Arg::RemotePath], peer: true,
+        examples: ["sshbridge get notes.txt", "sshbridge get     # this directory", "sshbridge get mainframe logs/ -t /tmp -d"]) { |inv| CLI.get(inv.args.first, inv.args[1..], inv.value("to"), Transfer.new(inv, "get")) },
       Command.new("clipboard", "push|pull [PEER]", "Push or pull clipboard files", 2, 2, group: Group::Files,
         notes: "push copies this clipboard's files to PEER; pull copies PEER's here.",
         args: [Arg::Choice], peer: true,
@@ -532,13 +536,23 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       end
     end
 
+    # How a send, get or cp runs, from its flags.
+    record Transfer, wait : Bool, json : Bool, all : Bool, delete : Bool, dry_run : Bool do
+      def self.new(invocation : Invocation, command : String) : self
+        dry_run = invocation.flag?("dry-run")
+        json = invocation.flag?("json")
+        raise UsageError.new("--dry-run lists file names; drop --json", command) if dry_run && json
+        new(CLI.follow?(invocation), json, invocation.flag?("all"), invocation.flag?("delete"), dry_run)
+      end
+    end
+
     # scp-style copy: exactly one side is PEER:PATH.
-    def copy(args : Array(String), wait : Bool, all : Bool = false, json : Bool = false) : Nil
+    def copy(args : Array(String), transfer : Transfer) : Nil
       plan = Copy.parse(args)
       if plan.kind.send?
-        send(plan.peer, plan.paths, plan.destination, wait, all, json)
+        send(plan.peer, plan.paths, plan.destination, transfer, plan.named?)
       else
-        get(plan.peer, plan.paths, plan.destination, wait, all, json)
+        get(plan.peer, plan.paths, plan.destination, transfer, plan.named?)
       end
     end
 
@@ -549,7 +563,8 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
     end
 
     # Without *paths*, sends the current directory to the same place on *name*.
-    def send(name : String, paths : Array(String), to : String?, wait : Bool, all : Bool = false, json : Bool = false) : Nil
+    # *named*: the destination names the copy itself (see `Copy::Plan`).
+    def send(name : String, paths : Array(String), to : String?, transfer : Transfer, named : Bool = false) : Nil
       PeerStore.load.fetch(name)
       if paths.empty?
         here = mirrored("send")
@@ -558,18 +573,43 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
         to ||= parent == "." ? "~" : "~/#{parent}"
       end
       paths.each { |path| raise Error.new("#{path}: no such file or directory") unless File.exists?(path) }
-      queue(Job.transfer(Job::Kind::Send, name, paths.map { |path| absolute(path) }, SSH.remote_path(to || Config.load.inbox), all), wait, json)
+      submit(Job.transfer(Job::Kind::Send, name, paths.map { |path| absolute(path) }, SSH.remote_path(to || Config.load.inbox),
+        transfer.all, transfer.delete, named), transfer)
     end
 
     # Without *paths*, fetches *name*'s copy of the current directory into it.
-    def get(name : String, paths : Array(String), to : String?, wait : Bool, all : Bool = false, json : Bool = false) : Nil
+    def get(name : String, paths : Array(String), to : String?, transfer : Transfer, named : Bool = false) : Nil
       PeerStore.load.fetch(name)
       if paths.empty?
         paths = ["~/#{mirrored("get")}"]
         to ||= Path[Dir.current].parent.to_s
       end
       destination = to ? absolute(to) : (Path.home / Config.load.inbox).to_s
-      queue(Job.transfer(Job::Kind::Get, name, paths.map { |path| SSH.remote_path(path) }, destination, all), wait, json)
+      submit(Job.transfer(Job::Kind::Get, name, paths.map { |path| SSH.remote_path(path) }, destination,
+        transfer.all, transfer.delete, named), transfer)
+    end
+
+    # Queues *job*, or with `--dry-run` lists what it would change.
+    private def submit(job : Job, transfer : Transfer) : Nil
+      transfer.dry_run ? dry_run(job) : queue(job, transfer.wait, transfer.json)
+    end
+
+    # Runs *job*'s rsync here with `--dry-run`, printing each path it would
+    # copy and `deleting PATH` for each it would delete.
+    private def dry_run(job : Job) : NoReturn
+      file = File.tempfile("sshbridge-exclude")
+      file.close
+      status = begin
+        excludes = job.all ? nil : Ignored.write(job, Path[file.path])
+        argv = job.argv(excludes, compress: false, dry_run: true)
+        Process.run(argv.first, argv[1..], output: STDOUT, error: STDERR)
+      rescue ex : Ignored::Failed
+        raise Error.new(ex.message || "cannot reach #{job.peer}")
+      ensure
+        file.delete
+      end
+      STDERR.puts job.ignored.lchop(", ") unless job.ignored.empty?
+      exit status.exit_code? || 1
     end
 
     def jobs(json : Bool) : Nil
@@ -682,6 +722,9 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       reply = JSON.parse(Control.request("submit", job: job.to_json))
       job = Job.from_json(reply["job"].to_json)
       queued = reply["queued"].as_bool
+      # Ctrl-C while following cancels the job this command queued; a job
+      # someone else queued keeps running.
+      on_interrupt(job.id, cancel: queued) if wait
       if json
         return puts reply.to_json unless wait
         while job.state.active?
@@ -694,6 +737,23 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       return watch(job.id.to_s) if wait
       puts queued ? "job #{job.id} queued: #{job.label}" : "job #{job.id} already #{job.state.to_s.downcase}: #{job.label}"
       puts "follow: sshbridge watch #{job.id}   stop: sshbridge cancel #{job.id}"
+    end
+
+    private def on_interrupt(id : Int32, cancel : Bool) : Nil
+      Signal::INT.trap do
+        print "\r\e[K" if STDOUT.tty?
+        if cancel
+          begin
+            Control.request("cancel", id: id)
+            STDERR.puts "sshbridge: job #{id} cancelled"
+          rescue ex : Error
+            STDERR.puts "sshbridge: #{ex.message}"
+          end
+        else
+          STDERR.puts "sshbridge: job #{id} keeps running; stop: sshbridge cancel #{id}"
+        end
+        exit 130
+      end
     end
 
     private def latest_job(active_only : Bool) : Job

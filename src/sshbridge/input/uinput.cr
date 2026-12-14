@@ -4,7 +4,7 @@ module SSHBridge::Input
   # A virtual input device created through /dev/uinput from a peer's `Caps`.
   # Tracks held keys and touch slots so `#release` can return it to rest.
   class Uinput
-    PATH = "/dev/uinput"
+    PATH                  = "/dev/uinput"
     private RELEASE_GRACE = 50.milliseconds
 
     @held = Set(UInt16).new

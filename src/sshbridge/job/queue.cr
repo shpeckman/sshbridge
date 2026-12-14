@@ -14,7 +14,9 @@ module SSHBridge
     @processes = {} of Int32 => Process
     @wake = Channel(Nil).new(1)
 
-    def initialize(@max_per_peer : Int32, @ready : String -> Bool, &@ended : Job ->)
+    # *ready* tells whether a peer's link is up, *lan* whether it is reached
+    # over the LAN (transfers skip compression there).
+    def initialize(@max_per_peer : Int32, @ready : String -> Bool, @lan : String -> Bool, &@ended : Job ->)
       load
     end
 
@@ -98,7 +100,24 @@ module SSHBridge
       job.started_at ||= Time.utc
       job.begin_attempt
       save
-      argv = job.argv
+      spawn execute(job)
+    end
+
+    # Lists what git ignores on the sending side first, which for `get`
+    # takes a round trip to the peer, then starts the job's process.
+    private def execute(job : Job) : Nil
+      excludes = nil
+      if job.transfer? && !job.all
+        begin
+          excludes = Ignored.write(job, exclude_file(job))
+        rescue ex : Ignored::Failed
+          return finish(job, ex.code, ex.message)
+        rescue ex : File::NotFoundError | IO::Error
+          return finish(job, nil, "cannot list ignored files: #{ex.message}")
+        end
+      end
+      return unless job.state.running?
+      argv = job.argv(excludes, compress: !@lan.call(job.peer))
       log = File.open(Paths.job_log(job.id), "a")
       log.sync = true
       begin
@@ -109,7 +128,13 @@ module SSHBridge
         return finish(job, nil, "cannot run #{argv.first}: #{ex.message}")
       end
       @processes[job.id] = process
-      spawn supervise(job, process, log)
+      supervise(job, process, log)
+    ensure
+      File.delete?(exclude_file(job))
+    end
+
+    private def exclude_file(job : Job) : Path
+      Paths.job_logs / "#{job.id}.exclude"
     end
 
     private def supervise(job : Job, process : Process, log : File) : Nil
@@ -120,7 +145,7 @@ module SSHBridge
       status = process.wait
       @processes.delete(job.id)
       log.close
-      finish(job, remote_code || status.exit_code?, error)
+      finish(job, remote_code || status.exit_code?, job.explain(error))
     end
 
     # Reads rsync's carriage-return separated progress updates.

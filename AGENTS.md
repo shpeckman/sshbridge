@@ -100,7 +100,7 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
   they act on the share holding the current directory (`sync` outside any
   share: every share, lines `NAME with PEER: ...`); `share add` without DIR
   shares the current directory, without PEER with every paired peer.
-- `sshbridge send PEER PATH... [-t DIR] [-a] [-d|-w] [--json]`, `sshbridge get PEER PATH... [-t DIR] [-a] [-d|-w] [--json]`
+- `sshbridge send PEER PATH... [-t DIR] [-a] [--delete] [-n] [-d|-w] [--json]`, `sshbridge get PEER PATH... [-t DIR] [-a] [--delete] [-n] [-d|-w] [--json]`
   — rsync as a daemon job; remote paths relative to the remote home, local
   paths relative to the caller's directory. Without PATH, `send` copies the
   current directory to the same place below the peer's home and `get`
@@ -112,8 +112,28 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
   `--json` (also on `cp` and `run -d`) prints `{"job":{...},"queued":BOOL}`
   instead (`job.id`, `job.state`); with `--wait` it prints the finished job
   object once it ends and exits with its outcome.
-- Transfers skip files the sending side's `.gitignore` excludes; `-a`/`--all`
-  (also on `cp`) copies them.
+- Transfers skip `.git` and whatever git ignores on the sending side
+  (`.gitignore`, `.git/info/exclude`, global excludes, `!` negation); a
+  named source is copied even when ignored; done jobs end their detail with
+  `, N ignored by git (-a includes them)`. `-a`/`--all` (also on `cp`)
+  copies them. Without git there, rsync reads `.gitignore` (no negation).
+- `cp SOURCE PEER:NAME` (one source, DEST without trailing `/`, not an
+  existing directory) copies to that name, like scp; `cp a b PEER:DIR` and
+  `send -t DIR` always copy into DIR. A directory source ending in `/` copies
+  its contents.
+- `-n`/`--dry-run` on `cp`, `send`, `get` runs rsync here without the daemon
+  and prints each path it would copy, `deleting PATH` for deletions, then
+  `N ignored by git ...` on stderr; exits with rsync's status. Not with
+  `--json` (exit 2).
+- `--delete` deletes destination files the source lacks; deleted and
+  overwritten files move to `.sshbridge-trash/YYYYMMDD-HHMMSS/` in the
+  destination (not cleaned up). Ignored files and `.git` there are kept.
+  `send --delete` without PATH mirrors the current directory; preview with `-n`.
+- A missing source fails the job with `PEER:PATH: no such file or directory`
+  (get) or `sshbridge: PATH: no such file or directory` (send). Ctrl-C while
+  following a transfer cancels it (exit 130) unless it was a reused job.
+- Transfers compress (zstd) only when the peer is not reached over the LAN.
+  Running jobs show `scanning N files` while rsync builds its file list.
 - Submitting work identical to an active job prints
   `job N already running: ...` (or `queued`) instead of a second job.
 - `sshbridge run -d [--json] PEER -- CMD...` — background command; no stdin/TTY. It

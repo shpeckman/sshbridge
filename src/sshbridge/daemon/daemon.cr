@@ -14,7 +14,7 @@ module SSHBridge
       @config = Config.load
       @store = PeerStore.load
       @relay = Relay.new(@config.name, @config.clipboard, @config.notifications) { |message, data| broadcast(message, data) }
-      @queue = JobQueue.new(@config.max_jobs, ->connected?(String)) { |job| ended(job) }
+      @queue = JobQueue.new(@config.max_jobs, ->connected?(String), ->on_lan_link?(String)) { |job| ended(job) }
       @shares = Shares.new(@config.name, ->connected?(String)) { |summary, body| @relay.notify(summary, body) }
     end
 
@@ -100,6 +100,11 @@ module SSHBridge
 
     private def connected?(name : String) : Bool
       @links[name]?.try(&.state.connected?) || false
+    end
+
+    # Whether *name*'s link is up and runs over the LAN.
+    private def on_lan_link?(name : String) : Bool
+      connected?(name) && !@store[name]?.try(&.via_tailnet?)
     end
 
     private def ended(job : Job) : Nil

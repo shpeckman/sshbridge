@@ -101,12 +101,12 @@ A first word that names a paired peer is always taken as PEER; write
 | `sshbridge reboot [-n] PEER` | Reboots PEER and waits until it answers again (up to 5 minutes); `-n`/`--no-wait` returns once the reboot has started |
 | `sshbridge run [-d [--json]] [PEER] CMD...` | Runs CMD on PEER in the foreground; exits with CMD's status; allocates a TTY when interactive. `-d`/`--detach` queues it as a background job (no TTY, no stdin; output in the job log) that keeps running on PEER when the connection drops; with `--json` it prints the queued job as JSON. Options after CMD belong to CMD; `--` is optional |
 | `sshbridge dock [open\|run\|read\|interrupt\|close] [PEER] [DIR \| [-T SECONDS] CMD...]` | Shell on PEER in a kitty window docked below the current one (25% of its height), for watching an agent work; see [Docked shell](#docked-shell). Plain `dock [PEER] [DIR]` opens it, in DIR or else the peer's copy of the current directory |
-| `sshbridge cp [-a] [-d\|-w] [--json] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side (`:PATH` for the default peer), exactly one side is remote, `PEER:` or `:` alone is PEER's inbox. On a terminal it follows the job (`-d`/`--detach` returns at once); without one it queues it (`-w`/`--wait` follows). `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
+| `sshbridge cp [-a] [--delete] [-n] [-d\|-w] [--json] SOURCE... DEST` | scp-style copy as a background job: `PEER:PATH` marks the remote side (`:PATH` for the default peer), exactly one side is remote, `PEER:` or `:` alone is PEER's inbox. With one SOURCE and a DEST without trailing `/` that is not an existing directory, DEST is the copy's new name (`cp a.txt :b.txt`). `-n`/`--dry-run` lists what would be copied (and `deleting PATH`) without copying; `--delete` also deletes destination files the source lacks, moving them and overwritten files to `.sshbridge-trash/YYYYMMDD-HHMMSS/` in the destination; on a terminal it follows the job (`-d`/`--detach` returns at once); without one it queues it (`-w`/`--wait` follows). `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
 | `sshbridge input [status\|switch] [--json] [PEER\|local]` | Shows where keyboard and pointer input goes (default), or sends it to the next machine in the cycle, to PEER or back here (see Input sharing) |
 | `sshbridge share [list\|add\|remove\|sync] [--json]` | Keeps a directory in two-way sync with peers; see [Shared directories](#shared-directories) |
 | `sshbridge clipboard push\|pull [PEER]` | Copies the files on this machine's clipboard to PEER and puts them on PEER's clipboard (push), or the other way round (pull); waits until done |
-| `sshbridge send [PEER] [PATH...] [-t DIR] [-a] [-d\|-w] [--json]` | Copies files/directories to DIR on PEER (default: PEER's inbox); without PATH, the current directory to the same place below PEER's home. `-a`/`--all` includes files `.gitignore` excludes; follows the job on a terminal, else queues it (`-d`/`--detach`, `-w`/`--wait` force either); `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
-| `sshbridge get [PEER] [PATH...] [-t DIR] [-a] [-d\|-w] [--json]` | Copies remote PATHs to local DIR (default: local inbox); without PATH, PEER's copy of the current directory into it. `-a`/`--all` includes files `.gitignore` excludes; follows the job on a terminal, else queues it (`-d`/`--detach`, `-w`/`--wait` force either); `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
+| `sshbridge send [PEER] [PATH...] [-t DIR] [-a] [--delete] [-n] [-d\|-w] [--json]` | Copies files/directories to DIR on PEER (default: PEER's inbox); without PATH, the current directory to the same place below PEER's home (`send --delete` mirrors it). `-a`/`--all` includes `.git` and files git ignores; `-n`/`--dry-run` lists what would be copied (and `deleting PATH`) without copying; `--delete` also deletes destination files the source lacks, moving them and overwritten files to `.sshbridge-trash/YYYYMMDD-HHMMSS/` in the destination; follows the job on a terminal, else queues it (`-d`/`--detach`, `-w`/`--wait` force either); `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
+| `sshbridge get [PEER] [PATH...] [-t DIR] [-a] [--delete] [-n] [-d\|-w] [--json]` | Copies remote PATHs to local DIR (default: local inbox); without PATH, PEER's copy of the current directory into it. `-a`/`--all` includes `.git` and files git ignores; `-n`/`--dry-run` lists what would be copied (and `deleting PATH`) without copying; `--delete` also deletes destination files the source lacks, moving them and overwritten files to `.sshbridge-trash/YYYYMMDD-HHMMSS/` in the destination; follows the job on a terminal, else queues it (`-d`/`--detach`, `-w`/`--wait` force either); `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
 | `sshbridge jobs [--json]` | Lists running, queued and recent jobs with progress or outcome |
 | `sshbridge watch [ID]` | Follows a job (default: the newest active one, else the newest): progress for transfers, live output for `run -d`; exits with the job's outcome. Ctrl-C stops watching, not the job |
 | `sshbridge cancel [ID]` | Stops a queued or running job (default on a terminal: the newest active one; without a terminal ID is required) |
@@ -126,9 +126,15 @@ is set. `--json` prints the daemon's data unformatted for scripts.
 Remote paths are relative to the remote home directory; a path in the local
 home (`~/x`, expanded by your shell) means the same path in the remote home.
 Transfers use
-`rsync --archive` with zstd compression and skip files that the sending
-side's `.gitignore` files exclude (virtualenvs, caches, build output); pass
-`--all` to copy them too. Unfinished files wait in a `.sshbridge-partial`
+`rsync --archive`, with zstd compression unless the peer is reached over the
+LAN. They skip `.git` directories and whatever git ignores on the sending side
+(`.gitignore`, `.git/info/exclude` and the global excludes file, with git's
+negation rules; virtualenvs, caches, build output), as git reports it in each
+repository at or below the sources. A source you name is copied even when git
+ignores it. Without git on the sending side, rsync reads the `.gitignore`
+files itself (no `!` negation). The finished job reports `N ignored by git`;
+pass `--all` to copy them too. A directory source ending in `/` copies its
+contents; without `/`, the directory itself. Unfinished files wait in a `.sshbridge-partial`
 directory next to their destination and resume when the copy is retried or
 rerun. A transfer that moves no data for 2 minutes is treated as a dropped
 connection. `--to` directories are created when missing.
@@ -140,6 +146,8 @@ sshbridge send mainframe ~/Pictures/wallpaper.png
 sshbridge get mainframe Documents/notes.md -t /tmp -w
 sshbridge cp mainframe:Documents/notes.md .
 sshbridge cp report.pdf mainframe:
+sshbridge cp notes.md mainframe:notes-old.md
+sshbridge send -n --delete mainframe    # preview mirroring this directory
 sshbridge run mainframe sudo pacman -Syu
 sshbridge run -d mainframe make -C ~/src/project
 sshbridge watch
@@ -302,7 +310,8 @@ with a job id. The daemon:
 
 - starts a job when the peer's connection is up, at most `max_jobs` per peer
   at a time; the rest wait in the queue;
-- shows active jobs with progress (percent, rate, ETA) in `sshbridge status`;
+- shows active jobs with progress (percent, rate, ETA; `scanning N files`
+  while rsync builds its file list) in `sshbridge status`;
 - shows a desktop notification on this machine when a job finishes or fails;
 - does not queue the same work twice: submitting a copy or command identical
   to a queued or running job prints `job N already running: ...` (or
@@ -318,6 +327,11 @@ with a job id. The daemon:
 - queues jobs that were running when the daemon stopped again on its next
   start;
 - keeps the last 50 finished jobs across restarts.
+
+Ctrl-C while `cp`, `send` or `get` follows its job cancels it (exit 130); a
+job it only followed because identical work was already queued keeps running.
+A transfer of a source that does not exist fails with `PEER:PATH: no such file
+or directory`.
 
 Local paths are resolved against the directory `send`/`get` was run from.
 Background commands get no terminal or input; run interactive programs in the
