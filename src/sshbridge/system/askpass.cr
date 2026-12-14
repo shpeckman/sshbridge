@@ -2,9 +2,9 @@ module SSHBridge
   # :nodoc:
   #
   # Graphical password prompts for sudo when no terminal is attached, as when
-  # a coding agent runs sshbridge. Without a terminal sudo runs
-  # `$SUDO_ASKPASS` by itself, so pointing that at a helper such as
-  # ksshaskpass covers sudo in child processes like the release installer too.
+  # a coding agent runs sshbridge. `#prepare` points `$SUDO_ASKPASS` at a
+  # helper such as ksshaskpass; `#sudo` and the release installer then call
+  # `sudo -A`, since sudo 1.9 ignores `$SUDO_ASKPASS` without it.
   module Askpass
     extend self
 
@@ -40,6 +40,12 @@ module SSHBridge
       path = helper || return false
       ENV["SUDO_ASKPASS"] = path
       true
+    end
+
+    # Returns the sudo command: `sudo -A` without a terminal once `#prepare`
+    # or `#feed` set `$SUDO_ASKPASS`, else plain `sudo`.
+    def sudo : Array(String)
+      needed? && ENV.has_key?("SUDO_ASKPASS") ? ["sudo", "-A"] : ["sudo"]
     end
 
     # Points sudo in this process's children at *password*, which a peer

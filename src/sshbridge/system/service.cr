@@ -149,7 +149,7 @@ module SSHBridge
     end
 
     def execute(command : Array(String), root : Bool) : Nil
-      argv = root ? ["sudo"] + command : command
+      argv = root ? Askpass.sudo + command : command
       status = Process.run(argv.first, argv[1..], input: :inherit, output: :inherit, error: :inherit)
       raise Error.new("'#{argv.join(' ')}' failed (exit #{status.exit_code})") unless status.success?
     rescue ex : File::NotFoundError | IO::Error

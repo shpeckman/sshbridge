@@ -91,7 +91,7 @@ module SSHBridge
     # returns the active job doing the same work instead when there is one.
     private def submit(request : Job) : {Job, Bool}
       raise Error.new("'#{request.peer}' is not paired") unless @store[request.peer]?
-      @queue.submit(Job.new(request.kind, request.peer, request.paths, request.destination, request.command, request.all))
+      @queue.submit(request.fresh)
     end
 
     private def job(id : Int32) : Job

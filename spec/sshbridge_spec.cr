@@ -323,6 +323,16 @@ describe SSHBridge::Job do
     get.argv.last(2).should eq(["pc:x.txt", "/home/me/in/"])
   end
 
+  it "copies a submitted request without its state" do
+    request = SSHBridge::Job.from_json(SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a/x.txt"], "y.txt", all: true, delete: true, named: true).to_json)
+    request.state = SSHBridge::Job::State::Done
+    job = request.fresh
+    {job.kind, job.peer, job.paths, job.destination, job.all, job.delete, job.named}.should eq({request.kind, "pc", ["/a/x.txt"], "y.txt", true, true, true})
+    job.state.should eq(SSHBridge::Job::State::Queued)
+    job.argv.last.should eq("pc:y.txt")
+    job.argv.should contain("--delete")
+  end
+
   it "names the copy, compresses off the LAN and reads git's exclude list" do
     named = SSHBridge::Job.transfer(SSHBridge::Job::Kind::Send, "pc", ["/a/x.txt"], "y.txt", named: true)
     named.argv.last.should eq("pc:y.txt")

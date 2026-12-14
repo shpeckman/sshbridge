@@ -145,6 +145,11 @@ module SSHBridge
       @trash = "#{TRASH}/#{ShareTree.stamp}" if delete
     end
 
+    # Returns a new job doing the same work, without this one's state or history.
+    def fresh : Job
+      Job.new(kind, peer, paths, destination, command, all, delete, named)
+    end
+
     def transfer? : Bool
       !kind.run?
     end

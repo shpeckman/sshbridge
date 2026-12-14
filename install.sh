@@ -49,8 +49,13 @@ curl -fsSL -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" || die "cannot download $base
 tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
 src=$tmp/$name
 
+# Without a terminal on stdin and with $SUDO_ASKPASS set (sshbridge update
+# from a coding agent), sudo asks in that dialog; sudo 1.9 needs -A for it.
 sudo=
-[ "$(id -u)" -eq 0 ] || sudo=sudo
+if [ "$(id -u)" -ne 0 ]; then
+  sudo=sudo
+  [ ! -t 0 ] && [ -n "${SUDO_ASKPASS:-}" ] && sudo="sudo -A"
+fi
 share=$prefix/share
 $sudo install -D -m 755 "$src/sshbridge" "$prefix/bin/sshbridge"
 $sudo install -D -m 644 "$src/completions/sshbridge.bash" "$share/bash-completion/completions/sshbridge"
