@@ -22,6 +22,10 @@ module SSHBridge
     WALLET_KEY_SIZE   =     56
     KSECRETD          = "/usr/bin/ksecretd"
 
+    # sudo on a peer, past shell functions and aliases named `sudo` (in fish
+    # and POSIX shells) that could add options such as `-A`.
+    private SUDO = %w(command sudo)
+
     # Root script for `login`; run as `sudo sh -c LOGIN_SCRIPT sh PEER LOCK
     # WALLET`. Turns on autologin for the sudo user for one start of the display
     # manager, restarts it, waits for the session and turns autologin off again
@@ -236,12 +240,12 @@ module SSHBridge
     private def sudo(peer : String, command : Array(String), stdin : String? = nil) : Int32
       stdin ||= ask_password(peer, "sudo").try { |password| "#{password}\n" } unless terminal?
       if stdin
-        words = %w(sudo -S -p).push("").concat(command)
+        words = SUDO + %w(-S -p).push("").concat(command)
         return Process.run("ssh", SSH.args("-T", "--", peer, SSH.command(words)),
           input: IO::Memory.new(stdin), output: :inherit, error: :inherit).exit_code
       end
       tty = terminal?
-      words = ["sudo"].concat(tty ? command : ["-n"].concat(command))
+      words = SUDO + (tty ? command : ["-n"].concat(command))
       Process.run("ssh", SSH.args(tty ? "-t" : "-T", "--", peer, SSH.command(words)),
         input: tty ? Process::Redirect::Inherit : Process::Redirect::Close, output: :inherit, error: :inherit).exit_code
     end
