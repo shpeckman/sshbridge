@@ -191,6 +191,15 @@ describe SSHBridge::Update do
     SSHBridge::Update.newer?("0.1.9", "0.1.9").should be_false
     SSHBridge::Update.newer?("junk", "0.1.9").should be_false
   end
+
+  it "allows only the running binary's __install in the sudoers rule" do
+    rule = SSHBridge::Update.sudoers_rule.lines.last
+    rule.should eq("#{SSHBridge::Paths.username} ALL=(root) NOPASSWD: #{Process.executable_path} __install")
+  end
+
+  it "refuses a passwordless rule for a binary the user can write" do
+    expect_raises(SSHBridge::Error, /must belong to root/) { SSHBridge::Update.check_root_owned }
+  end
 end
 
 describe SSHBridge::Config do
@@ -199,6 +208,8 @@ describe SSHBridge::Config do
       config = SSHBridge::Config.load
       config.discovery_port.should eq(24801)
       config.online_window.should eq(15.seconds)
+      config.auto_update.should be_false
+      SSHBridge::Config.from_yaml("auto_update: true").auto_update.should be_true
       expect_raises(SSHBridge::Error, /invalid name/) { SSHBridge::Config.from_yaml("name: 'Bad Name'") }
     end
   end

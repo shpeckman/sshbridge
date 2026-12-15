@@ -150,12 +150,23 @@ module SSHBridge
       end
     end
 
-    # Records the newest release once a day for `sshbridge context`.
+    # Records the newest release once a day for `sshbridge context`; with
+    # `auto_update` also installs it once no job is active.
     private def watch_releases : Nil
       loop do
         Update.record_latest
+        auto_update if @config.auto_update
         sleep 1.day
       end
+    end
+
+    private def auto_update : Nil
+      latest = Update.available || return
+      while @queue.list.any?(&.state.active?)
+        sleep 10.minutes
+      end
+      Log.info { "auto_update: installing sshbridge #{latest}" }
+      Update.unattended.try { |failure| Log.warn { "auto_update failed: #{failure}" } }
     end
 
     # Sends peers that left the LAN over the tailnet and back again.

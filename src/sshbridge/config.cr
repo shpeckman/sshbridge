@@ -16,6 +16,7 @@ module SSHBridge
     getter clipboard : Bool = true
     getter notifications : Bool = true
     getter max_jobs : Int32 = 2
+    getter auto_update : Bool = false
     getter input : Input::Config? = nil
     getter peer : String? = nil
 

@@ -51,6 +51,8 @@ container, as the release workflow does for each `vX.Y.Z` tag.
 - opens 22/tcp, 24801/udp (discovery) and 24802/tcp (pairing) on firewalld or
   ufw, when one of them is active
 - with `--linger`: keeps the daemon running while you are logged out
+- with `auto_update: true` in the config: installs the sudoers rule for
+  automatic updates (see Automatic updates)
 
 Steps that need root are listed with their exact commands and run through
 `sudo` only after you answer `y`. Without a terminal (a coding agent running
@@ -58,6 +60,20 @@ it), sudo asks for your password in a dialog instead (`ksshaskpass` or
 another ssh-askpass helper, or `$SUDO_ASKPASS`); entering it is the
 confirmation. `update`, `login` and `reboot` use the same dialog for their
 sudo password when no terminal is attached.
+
+### Automatic updates
+
+With `auto_update: true` in `config.yml` (then `sshbridge enable` and
+`sshbridge restart`), the daemon installs a newer GitHub release by itself:
+at start and once a day it looks up the newest release and, once no
+background job is active, installs it and restarts. `enable` writes
+`/etc/sudoers.d/sshbridge-update`, checked with `visudo`, letting your user
+run exactly `/usr/local/bin/sshbridge __install` as root without a password.
+That command takes no arguments, downloads the newest release's installer
+and runs it, like `sshbridge update`. `enable` refuses when the binary or its
+directory is writable by anyone but root. Failures go to the daemon log
+(`auto_update failed: ...`). Each machine updates itself; turn it on per
+machine. `sshbridge disable` removes the rule.
 
 `sshbridge disable` stops and removes the service and closes 24801/udp and
 24802/tcp again. sshd and port 22 stay as they are. To remove sshbridge
@@ -409,6 +425,7 @@ ssh_port: 22            # port of this machine's sshd, announced to peers
 inbox: Downloads        # default send/get directory, relative to home
 peer: mainframe         # peer used when a command names none (default: the only paired peer)
 max_jobs: 2             # background jobs running at once per peer
+auto_update: false      # install new releases by themselves (see Automatic updates)
 clipboard: true         # mirror the clipboard to connected peers
 notifications: true     # mirror desktop notifications to connected peers
 input:                  # share keyboard and pointer (see Input sharing); omit to turn off
@@ -561,6 +578,7 @@ How it syncs:
 | `/usr/local/bin/sshbridge` | The binary |
 | `/usr/local/share/sshbridge/` | Agent plugin and `config.example.yml` |
 | `~/.config/sshbridge/config.yml` | Configuration |
+| `/etc/sudoers.d/sshbridge-update` | Passwordless `sshbridge __install` for `auto_update` |
 | `~/.config/sshbridge/peers.json` | Paired peers |
 | `~/.config/sshbridge/ssh_config` | Generated `Host` blocks (regenerated; do not edit) |
 | `~/.config/sshbridge/known_hosts` | Pinned host keys of peers |
@@ -584,3 +602,7 @@ How it syncs:
   pinned host key still has to match.
 - Everything runs as your user; nothing listens except sshd, discovery and the
   short pairing window.
+- `auto_update` lets your user run one command as root without a password:
+  `sshbridge __install`, which installs the newest release from GitHub's
+  release pages (checksummed, like `install.sh`). It accepts no arguments, and
+  `enable` only installs the rule for a binary that only root can write.

@@ -26,12 +26,80 @@ module SSHBridge
       latest
     end
 
-    # Runs release *version*'s installer, which asks sudo for the password.
-    private def install(version : String) : Nil
+    # Sudoers file that lets the user's daemon run `__install` without a
+    # password, for `auto_update`.
+    SUDOERS = Path["/etc/sudoers.d/sshbridge-update"]
+
+    # Installs the newest release when it is newer; runs as root, through the
+    # `SUDOERS` rule. Takes no input from the user beyond the binary's path.
+    def install_as_root : Nil
+      raise Error.new("__install runs as root, through sudo") unless LibC.getuid == 0
+      latest = latest_release || raise Error.new("cannot look up the newest release at #{RELEASES}")
+      unless newer?(latest, VERSION)
+        puts "sshbridge #{VERSION} is up to date"
+        return
+      end
+      install(latest, Path[executable].parent.parent.to_s)
+      puts "#{INSTALLED} #{latest}"
+    end
+
+    private INSTALLED = "Installed sshbridge"
+
+    # Installs the newest release through the `SUDOERS` rule and restarts the
+    # service when it changed; returns why it failed, or nil.
+    def unattended : String?
+      output = IO::Memory.new
+      status = Process.run("sudo", ["-n", executable, "__install"], output: output, error: output)
+      text = output.to_s
+      unless status.success?
+        last = text.lines.map(&.strip).reject(&.empty?).last? || "exit #{status.exit_code}"
+        return text.includes?("password is required") ? "#{last}; run: sshbridge enable" : last
+      end
+      Process.run("systemctl", ["--user", "--no-block", "restart", Service::UNIT]) if text.includes?(INSTALLED)
+      nil
+    end
+
+    # The `SUDOERS` rule for this user and binary.
+    def sudoers_rule : String
+      "# Written by sshbridge enable for auto_update; removed by sshbridge disable.\n" \
+      "#{Paths.username} ALL=(root) NOPASSWD: #{executable} __install\n"
+    end
+
+    # Whether the `SUDOERS` rule for this user and binary is in place.
+    def unattended? : Bool
+      stamp = Paths.sudoers_stamp
+      File.exists?(stamp) && File.read(stamp) == sudoers_rule &&
+        Process.run("sudo", ["-k", "-n", "-l", executable, "__install"], output: :close, error: :close).success?
+    rescue File::Error | IO::Error
+      false
+    end
+
+    # Raises unless root owns the binary and its directory and nobody else
+    # can write them, as a passwordless sudo rule for it requires.
+    def check_root_owned : Nil
+      path = Path[executable]
+      [path, path.parent].each do |entry|
+        info = File.info(entry)
+        next if info.owner_id == "0" && !info.permissions.includes?(File::Permissions::GroupWrite) &&
+                !info.permissions.includes?(File::Permissions::OtherWrite)
+        raise Error.new("auto_update: #{entry} must belong to root and be writable only by root; install sshbridge with install.sh or make install")
+      end
+    end
+
+    # Path of the running binary.
+    def executable : String
+      Process.executable_path || raise Error.new("cannot locate the sshbridge binary")
+    end
+
+    # Runs release *version*'s installer, which asks sudo for the password
+    # unless it runs as root; *prefix* overrides its install prefix.
+    private def install(version : String, prefix : String? = nil) : Nil
       script = File.tempfile("sshbridge-install", ".sh", &.close)
       url = "#{RELEASES}/download/v#{version}/install.sh"
       raise Error.new("cannot download #{url}") unless curl(["-o", script.path, url])
-      status = Process.run("sh", [script.path], env: {"SSHBRIDGE_VERSION" => version, "SSHBRIDGE_UPDATE" => "1"},
+      env = {"SSHBRIDGE_VERSION" => version, "SSHBRIDGE_UPDATE" => "1"}
+      prefix.try { |dir| env["PREFIX"] = dir }
+      status = Process.run("sh", [script.path], env: env,
         input: :inherit, output: :inherit, error: :inherit)
       raise Error.new("installing sshbridge #{version} failed (exit #{status.exit_code})") unless status.success?
     ensure
@@ -41,8 +109,7 @@ module SSHBridge
     # Installer for the Claude Code plugin and pi extension, which the release
     # installer and `make install` put in PREFIX/share/sshbridge.
     private def installer : Path
-      binary = Process.executable_path || raise Error.new("cannot locate the sshbridge binary")
-      Path[binary].parent.parent / "share" / "sshbridge" / "plugin" / "install.sh"
+      Path[executable].parent.parent / "share" / "sshbridge" / "plugin" / "install.sh"
     end
 
     # Exit status of the installer when neither agent is installed.

@@ -126,6 +126,7 @@ module SSHBridge
       Command.new("__wallet", "KEYFILE", "Open KWallet with a PAM key (run by login on the peer)", 1, 1) { |inv| Machine.open_wallet(inv.args.first) },
       Command.new("__update", "[-f]", "Update this machine only, reading the sudo password from stdin (run by a peer over ssh)",
         flags: [FORCE]) { |inv| CLI.update_here(inv.flag?("force")) },
+      Command.new("__install", "", "Install the newest release as root (run by the daemon through sudo for auto_update)") { Update.install_as_root },
       Command.new("__plugins", "", "Install or update the agent plugins here (run by a peer's update --plugins)") { puts Update.plugins },
       Command.new("__share", "ACTION NAME PEER", "Serve a share sync for PEER (run by the peer over ssh)", 3, 3) { |inv| CLI.share_tool(*inv.args.values_at(0, 1, 2)) },
       Command.new("__complete", "LINE", "Print completions for a command line", 1, 1, passthrough: 0) { |inv| puts Completion.candidates(inv.args.first).join('\n') },

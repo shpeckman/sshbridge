@@ -43,6 +43,7 @@ module SSHBridge
       steps = input ? Input::Setup.steps : [] of Step
       steps.concat([unit_step, sshd_step, open_firewall_step(config)].compact)
       steps << linger_step if linger
+      steps << auto_update_step if config.auto_update
       apply(steps)
       if input && Input::Setup.member? && !Input::Setup.active?
         puts "Log out and back in (or reboot) so #{Input::Setup::GROUP} membership applies, then run: sshbridge restart"
@@ -52,7 +53,7 @@ module SSHBridge
     # Stops and removes the unit, closes the discovery and pairing ports and
     # removes the input device rule.
     def disable(config : Config) : Nil
-      apply([remove_unit_step, close_firewall_step(config), Input::Setup.remove_step].compact)
+      apply([remove_unit_step, close_firewall_step(config), Input::Setup.remove_step, remove_auto_update_step].compact)
       if Input::Setup.member?
         puts "#{Paths.username} stays in the #{Input::Setup::GROUP} group; remove it with: sudo gpasswd -d #{Paths.username} #{Input::Setup::GROUP}"
       end
@@ -212,6 +213,34 @@ module SSHBridge
       Step.new("OpenSSH server (#{unit})", [["systemctl", "enable", "--now", unit]], root: true) do
         systemctl("is-active", unit) == "active" && systemctl("is-enabled", unit) == "enabled"
       end
+    end
+
+    # Installs `Update::SUDOERS`, checked by visudo first.
+    private def auto_update_step : Step
+      Update.check_root_owned
+      rule = Update.sudoers_rule
+      staged = Paths.runtime_dir / "sudoers"
+      target = Update::SUDOERS.to_s
+      Step.new(
+        "automatic updates (#{target})",
+        [["visudo", "-cqf", staged.to_s], ["install", "-m", "440", "-o", "root", "-g", "root", staged.to_s, target]],
+        root: true,
+        before: -> { Files.write(staged, rule, 0o644) },
+        after: -> {
+          File.delete?(staged)
+          Files.write(Paths.sudoers_stamp, rule, 0o644)
+        },
+      ) { Update.unattended? }
+    end
+
+    private def remove_auto_update_step : Step?
+      return unless File.exists?(Paths.sudoers_stamp)
+      Step.new(
+        "remove automatic updates (#{Update::SUDOERS})",
+        [["rm", "-f", Update::SUDOERS.to_s]],
+        root: true,
+        after: -> { File.delete?(Paths.sudoers_stamp); nil },
+      ) { false }
     end
 
     private def linger_step : Step

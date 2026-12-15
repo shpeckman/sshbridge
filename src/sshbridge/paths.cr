@@ -41,6 +41,11 @@ module SSHBridge
       config_dir / "firewall"
     end
 
+    # The sudoers rule `enable` installed for `auto_update`.
+    def sudoers_stamp : Path
+      config_dir / "sudoers"
+    end
+
     def config_file : Path
       config_dir / "config.yml"
     end

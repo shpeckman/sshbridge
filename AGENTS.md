@@ -26,6 +26,12 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
   `sshbridge X is up to date` or `Updated sshbridge X -> Y`; without a TTY the
   sudo password comes from a dialog). Needs `curl`.
   It updates this machine only; update a peer by running it there.
+  `auto_update: true` in config.yml makes the daemon install new releases
+  by itself (at start and daily, once no job is active, then it restarts)
+  through a passwordless sudoers rule for `sshbridge __install`
+  (`/etc/sudoers.d/sshbridge-update`) that `sshbridge enable` installs and
+  `disable` removes; failures appear in `sshbridge logs` as
+  `auto_update failed: ...`.
   `--plugins` (`-p`) also runs `/usr/local/share/sshbridge/plugin/install.sh` here (Claude Code plugins
   from the `sshbridge` marketplace, peerbox included, and the pi package); prints `Plugins updated (...)`, exit 1 when it failed. Restart
   agent sessions or `/reload-plugins` afterwards.
@@ -248,7 +254,7 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
   overwritten files go to `.sshbridge-trash/<time>/` in the share (kept 30
   days). Shares may not overlap. Out of inotify watches: daemon log says
   `raise fs.inotify.max_user_watches`.
-- `sshbridge relay`, `sshbridge context`, `sshbridge input-sink`, `sshbridge __share`, `sshbridge __update`, `sshbridge __plugins`, `sshbridge __wallet` and `sshbridge __complete` are
+- `sshbridge relay`, `sshbridge context`, `sshbridge input-sink`, `sshbridge __share`, `sshbridge __update`, `sshbridge __install`, `sshbridge __plugins`, `sshbridge __wallet` and `sshbridge __complete` are
   internal (peers, the agent plugin's SessionStart hook and shell completion
   call them); do not invoke them.
 - A peer named like a command (`status`, `logs`, ...) cannot use the

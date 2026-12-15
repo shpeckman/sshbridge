@@ -10,6 +10,7 @@
 #inbox: Downloads        # default send/get directory, relative to home
 #peer: mainframe         # peer used when a command names none (default: the only paired peer)
 #max_jobs: 2             # background jobs running at once per peer
+#auto_update: false      # install new releases by themselves; then run: sshbridge enable
 #clipboard: true         # mirror the clipboard to connected peers
 #notifications: true     # mirror desktop notifications to connected peers
 
