@@ -1,6 +1,7 @@
 ---
 name: sshbridge
 description: Run commands on, copy files to or from, and check the user's other paired machines through sshbridge. Use when the user names a paired peer (listed at session start), says "the other machine", "my desktop/laptop", "on <host>", "copy/send/get to/from <host>", "share/sync a directory with <host>", or asks whether another machine is up.
+allowed-tools: Bash(sshbridge status *) Bash(sshbridge jobs *) Bash(sshbridge share list *) Bash(sshbridge doctor *)
 ---
 
 # sshbridge

@@ -29,7 +29,7 @@ module SSHBridge
         notes: "Checks the config first and waits until the daemon is up.",
         flags: [FORCE]) { |inv| CLI.restart(inv.flag?("force")) },
       Command.new("update", "[-f] [-p]", "Update this machine", group: Group::Setup,
-        notes: "Installs the newest GitHub release (sudo) when it is newer and restarts sshbridge on this machine; peers are not touched.\nWith --plugins, also installs or updates the Claude Code and Kimi Code plugins here.",
+        notes: "Installs the newest GitHub release (sudo) when it is newer and restarts sshbridge on this machine; peers are not touched.\nWith --plugins, also installs or updates the Claude Code plugin and the pi extension here.",
         flags: [FORCE, Flag.new('p', "plugins", nil, "Also update the agent plugins")],
         examples: ["sshbridge update", "sshbridge update -p     # sshbridge and the agent plugins"]) { |inv| CLI.update(inv.flag?("force"), inv.flag?("plugins")) },
       Command.new("doctor", "", "Diagnose setup and peers", group: Group::Setup,
@@ -121,8 +121,7 @@ module SSHBridge
       Command.new("peers", "[--json]", "List paired peers (same as: status --paired)",
         flags: [JSON_]) { |inv| CLI.status(true, inv.flag?("json")) },
       Command.new("relay", "", "Apply a relayed clipboard or notification event from stdin") { CLI.relay },
-      Command.new("context", "[--json]", "Print the paired peers as context for a coding agent's session",
-        flags: [Flag.new(nil, "json", nil, "Print it as SessionStart hook JSON (additionalContext)")]) { |inv| CLI.context(inv.flag?("json")) },
+      Command.new("context", "", "Print the paired peers as context for a coding agent's session") { CLI.context },
       Command.new("input-sink", "", "Replay input a peer sends over ssh through local virtual devices") { Input::Sink.run },
       Command.new("__wallet", "KEYFILE", "Open KWallet with a PAM key (run by login on the peer)", 1, 1) { |inv| Machine.open_wallet(inv.args.first) },
       Command.new("__update", "[-f]", "Update this machine only, reading the sudo password from stdin (run by a peer over ssh)",
@@ -805,14 +804,9 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
     # Prints one line per paired peer for an agent's SessionStart hook, with
     # the peer's sshbridge version when it differs, plus a line when a newer
     # release exists; prints nothing otherwise so the hook adds no noise.
-    def context(json : Bool = false) : Nil
+    def context : Nil
       text = context_text
-      return if text.empty?
-      if json
-        puts({hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: text}}.to_json)
-      else
-        puts text
-      end
+      puts text unless text.empty?
     end
 
     private def context_text : String

@@ -38,7 +38,7 @@ module SSHBridge
       script.try &.delete
     end
 
-    # Installer for the Claude Code and Kimi Code plugins, which the release
+    # Installer for the Claude Code plugin and pi extension, which the release
     # installer and `make install` put in PREFIX/share/sshbridge.
     private def installer : Path
       binary = Process.executable_path || raise Error.new("cannot locate the sshbridge binary")
@@ -49,16 +49,16 @@ module SSHBridge
     NO_AGENT = 3
 
     # Installs or updates the agent plugins here; returns what it did
-    # ("updated (Claude Code, Kimi Code)").
+    # ("updated (Claude Code, pi)").
     def plugins : String
       path = installer
       raise Error.new("#{path} not found; reinstall sshbridge: #{INSTALL_COMMAND}") unless File.exists?(path)
       output = IO::Memory.new
       status = Process.run(path.to_s, output: output, error: output)
       lines = output.to_s.lines.map(&.strip).reject(&.empty?)
-      return "skipped: neither Claude Code nor Kimi Code is installed" if status.exit_code == NO_AGENT
+      return "skipped: neither Claude Code nor pi is installed" if status.exit_code == NO_AGENT
       raise Error.new("plugins failed: #{lines.last? || "exit #{status.exit_code}"}") unless status.success?
-      agents = {"Claude Code", "Kimi Code"}.select { |agent| lines.any?(&.starts_with?("#{agent}:")) }
+      agents = {"Claude Code", "pi"}.select { |agent| lines.any?(&.starts_with?("#{agent}:")) }
       "updated (#{agents.join(", ")})"
     end
 

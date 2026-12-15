@@ -27,8 +27,7 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
   sudo password comes from a dialog). Needs `curl`.
   It updates this machine only; update a peer by running it there.
   `--plugins` (`-p`) also runs `/usr/local/share/sshbridge/plugin/install.sh` here (Claude Code plugins
-  from the `sshbridge` marketplace, peerbox included, and the Kimi Code
-  plugin); prints `Plugins updated (...)`, exit 1 when it failed. Restart
+  from the `sshbridge` marketplace, peerbox included, and the pi package); prints `Plugins updated (...)`, exit 1 when it failed. Restart
   agent sessions or `/reload-plugins` afterwards.
 - Restart after config changes: `sshbridge restart`. `restart` and `update`
   refuse while background jobs are active; pass `--force` to interrupt them.
@@ -42,10 +41,19 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
 
 ## Agent plugin
 
-`plugin/` is a Claude Code and Kimi Code CLI plugin: skill `sshbridge`
-(`plugin/skills/sshbridge/SKILL.md`) and a SessionStart hook running
-`sshbridge context` (Kimi: `sshbridge context --json`, the same text as
-`{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":...}}`), which prints one line per paired peer
+`plugin/` is a Claude Code plugin and a pi package (`plugin/package.json`).
+Claude Code: skill `sshbridge` (`plugin/skills/sshbridge/SKILL.md`), skill
+`peers` (`/sshbridge:peers`, status and jobs injected), subagent
+`sshbridge:peer` (`plugin/agents/peer.md`, works on one peer through
+`sshbridge run`), a SessionStart hook running `sshbridge context` and a
+PreToolUse Bash hook (`plugin/hooks/guard.py`, python3) that allows read-only
+sshbridge commands, denies `pair`/`enable`/`disable`/`connect`/`config edit`
+and internal commands, and asks for `reboot`/`login`/`update`/`input
+switch`/`--delete`. pi: extension `plugin/pi/sshbridge.ts` (context in the
+system prompt section `sshbridge`, footer status, tools `sshbridge_run` and
+`sshbridge_copy`, `/peer NAME|local` and `--peer NAME` remote mode overriding
+read/write/edit/bash/ls/find/grep and `!` commands, `/peers`, the same guard
+on bash) plus the `sshbridge` skill. `sshbridge context` prints one line per paired peer
 (`- NAME: USER@ADDRESS, ROUTE`, plus `, runs sshbridge X (this machine Y)` when
 the peer's LAN beacon reports another version) or nothing, and
 `sshbridge X is installed; Y is available. Tell the user to run: sshbridge update`
@@ -54,14 +62,14 @@ release (stored in `~/.local/state/sshbridge/latest`). The update needs sudo
 here; the user types the password in a dialog, so ask before running it. Claude Code installs it from the
 repository marketplace (`.claude-plugin/marketplace.json`, plugin
 `sshbridge@sshbridge`). `/usr/local/share/sshbridge/plugin/install.sh` (`plugin/install.sh` in a checkout) installs or updates it
-non-interactively for each of Claude Code and Kimi Code that is installed
-(needs python3; exit 2 on arguments, exit 1 when neither is found). Claude
-Code: from GitHub, with `"autoUpdate": true` on the `sshbridge` marketplace in
-`~/.claude/settings.json`; restart sessions afterwards. Kimi Code: copies
-`plugin/` to `${KIMI_CODE_HOME:-~/.kimi-code}/plugins/managed/sshbridge` and
-registers it in `plugins/installed.json`; `/plugins reload` in open sessions,
-rerun (`sshbridge update --plugins`) after each update. With auto-update on, Claude Code
-updates both plugins in the background and loads them on the next launch or
+non-interactively for each of Claude Code and pi that is installed
+(exit 2 on arguments, exit 3 when neither is found). Claude
+Code (needs python3): from GitHub, with `"autoUpdate": true` on the `sshbridge` marketplace in
+`~/.claude/settings.json`; restart sessions afterwards. pi: `pi install` of
+the installed `plugin/` directory, loaded in place so releases update it;
+`/reload` in open sessions. Test a checkout with
+`pi -e plugin/pi/sshbridge.ts`. With auto-update on, Claude Code
+updates its plugins in the background and loads them on the next launch or
 `/reload-plugins`; it never updates the `sshbridge` binary.
 The marketplace also lists `peerbox@sshbridge` (source: GitHub
 `shpeckman/peerbox`), which depends on `sshbridge@sshbridge`. Do not add a

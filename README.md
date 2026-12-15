@@ -113,7 +113,7 @@ A first word that names a paired peer is always taken as PEER; write
 | `sshbridge enable [-l\|--linger] [-i\|--input]` | Sets up service, sshd, firewall (see Install); with `--input` or an `input:` section also input device access (see Input sharing) |
 | `sshbridge disable` | Removes the service, closes discovery/pairing ports |
 | `sshbridge restart [-f\|--force]` | Checks the config, restarts the service and waits up to 5 s until the daemon answers; on failure prints the last log lines. Refuses while jobs are active unless `--force` |
-| `sshbridge update [-f\|--force] [-p\|--plugins]` | Installs the newest GitHub release with the release installer (sudo) when it is newer than this binary, then restarts the service. Only this machine: run it on each peer yourself. With `--plugins` also runs `/usr/local/share/sshbridge/plugin/install.sh` here (Claude Code and Kimi Code plugins, including peerbox). Refuses while jobs are active unless `--force` |
+| `sshbridge update [-f\|--force] [-p\|--plugins]` | Installs the newest GitHub release with the release installer (sudo) when it is newer than this binary, then restarts the service. Only this machine: run it on each peer yourself. With `--plugins` also runs `/usr/local/share/sshbridge/plugin/install.sh` here (Claude Code plugins, peerbox included, and the pi package). Refuses while jobs are active unless `--force` |
 | `sshbridge status [-p\|--paired] [--json]` | Daemon uptime, service and sshd state, every discovered or paired peer: route (`lan`, `tailnet` or `offline`), address, link state, latency; a peer's last error appears on a line under it. `--paired` lists paired peers with login, Tailscale address and pairing date |
 | `sshbridge pair [PEER\|IP]` | Waits for a request, or pairs with PEER |
 | `sshbridge unpair PEER` | Revokes PEER's key and forgets it (run on both sides) |
@@ -181,23 +181,57 @@ interrupted).
 
 ## Coding agents
 
-The `plugin/` directory is a plugin for Claude Code and Kimi Code CLI. It adds
-an `sshbridge` skill, so the agent runs commands and copies files on your
-paired machines when you mention them. It also adds a SessionStart hook that
-lists the paired peers and their route at the start of every session. The hook
-prints nothing when sshbridge is not installed or no peer is paired.
+The `plugin/` directory is a plugin for Claude Code and an extension package
+for pi. Both tell the agent at session start which machines
+are paired and how they are reached, and keep it from running the commands
+that need you at the terminal. Nothing is printed when sshbridge is not
+installed or no peer is paired.
 
-Claude Code:
+Claude Code gets:
+
+- the `sshbridge` skill, so the agent runs commands and copies files on your
+  paired machines when you mention them;
+- a SessionStart hook listing the peers (also after `/clear` and compaction);
+- a PreToolUse hook on Bash: read-only commands (`status`, `jobs`, `share
+  list`, `doctor`, `input status`, `config show`, `logs`, `watch`) run without a
+  permission prompt; `pair`, `enable`, `disable`, `connect`, `config edit` and
+  the internal commands are denied; `reboot`, `login`, `update`, `input
+  switch` and `--delete` transfers ask you first;
+- `/sshbridge:peers`, which shows peers, routes and jobs;
+- the `sshbridge:peer` subagent, which does multi-step work on a peer and
+  reports back.
 
 ```
 /plugin marketplace add shpeckman/sshbridge
 /plugin install sshbridge@sshbridge
 ```
 
+pi gets:
+
+- the peers in its system prompt and their routes in the footer;
+- tools `sshbridge_run` (a command on a peer) and `sshbridge_copy` (scp-style
+  copy that waits until done);
+- remote mode: `/peer NAME` (or `pi --peer NAME`) sends pi's `read`, `write`,
+  `edit`, `bash`, `ls`, `find` and `grep` tools, and `!` commands, to NAME;
+  paths in your home mean the same place in NAME's home, and `bash` runs in
+  NAME's copy of the working directory. `/peer local` ends it; `/peers` lists
+  the peers. `grep` needs `rg` on the peer, `find` uses `fd` when it is there;
+- the same `sshbridge` skill, and a guard that blocks `pair`, `enable` and the
+  other interactive commands and asks before `reboot`, `login`, `update`,
+  `input switch` and `--delete`.
+
+```
+pi install /usr/local/share/sshbridge/plugin
+```
+
+The package is loaded in place, so each sshbridge release updates it; run
+`/reload` in open sessions. To try a checkout, run
+`pi -e /path/to/sshbridge/plugin/pi/sshbridge.ts`.
+
 From a shell, `sshbridge update --plugins` (or
-`/usr/local/share/sshbridge/plugin/install.sh`) installs the plugin, or updates it, for
-each of Claude Code and Kimi Code CLI that is installed. Claude Code gets the
-newest commit on GitHub with auto-update turned on for the marketplace;
+`/usr/local/share/sshbridge/plugin/install.sh`) installs the plugin, or
+updates it, for each of Claude Code and pi that is installed. Claude Code gets
+the newest commit on GitHub with auto-update turned on for the marketplace;
 restart its sessions afterwards. Claude Code auto-updates third-party
 marketplaces only when asked: after a `/plugin marketplace add`, turn it on
 under `/plugin` → Marketplaces, or set `"autoUpdate": true` on the `sshbridge`
@@ -214,15 +248,7 @@ an inbox shared by Claude Code sessions on your paired machines:
 /plugin install peerbox@sshbridge
 ```
 
-Kimi Code CLI: run `sshbridge update --plugins`, then `/plugins reload` in
-open sessions. It copies the installed plugin
-(`/usr/local/share/sshbridge/plugin`) to
-`~/.kimi-code/plugins/managed/sshbridge` (`$KIMI_CODE_HOME` when set) and
-registers it. Kimi has no marketplace; rerun it after each update.
-
-The agent never pairs, enables or opens interactive shells; those stay with
-you. `sshbridge context` prints the text the hook injects (`--json` wraps it
-in the SessionStart hook JSON Kimi needs): one line per paired
+`sshbridge context` prints the text both inject: one line per paired
 peer, noting a peer whose sshbridge version differs, and a line asking you to
 run `sshbridge update` when a newer release exists. The daemon looks up the
 newest GitHub release at start and once a day; LAN

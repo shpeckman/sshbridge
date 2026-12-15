@@ -1,0 +1,17 @@
+{
+  "name": "sshbridge",
+  "version": "0.0.0",
+  "private": true,
+  "description": "sshbridge for pi: paired machines as context, commands and file copies there, and remote mode for pi's tools",
+  "keywords": ["pi-package"],
+  "license": "MIT",
+  "pi": {
+    "extensions": ["./pi/sshbridge.ts"],
+    "skills": ["./skills/sshbridge"]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  }
+}
