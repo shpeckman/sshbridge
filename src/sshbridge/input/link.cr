@@ -28,7 +28,8 @@ module SSHBridge::Input
     @pending = Bytes.new(BACKLOG)
     @pending_size = 0
     @sending = Bytes.new(BACKLOG)
-    @wake = Channel(Nil).new(1)
+    # Carries `true` (not nil, which `#receive?` also returns once closed).
+    @wake = Channel(Bool).new(1)
     @flushing = false
 
     def initialize(@peer : String, @messages : Channel(Router::Message))
@@ -49,7 +50,7 @@ module SSHBridge::Input
       @pending_size += bytes.size
       unless @flushing
         @flushing = true
-        @wake.send(nil)
+        @wake.send(true)
       end
       true
     end
