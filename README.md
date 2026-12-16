@@ -164,7 +164,9 @@ Remote paths are relative to the remote home directory; a path in the local
 home (`~/x`, expanded by your shell) means the same path in the remote home.
 Transfers use
 `rsync --archive`, with zstd compression unless the peer is reached over the
-LAN. They skip `.git` directories and whatever git ignores on the sending side
+LAN, over an ssh connection of their own that is marked as bulk traffic
+(DSCP CS1) and stays open 60 s after the last transfer, so they never slow
+down interactive sessions or input sharing. They skip `.git` directories and whatever git ignores on the sending side
 (`.gitignore`, `.git/info/exclude` and the global excludes file, with git's
 negation rules; virtualenvs, caches, build output), as git reports it in each
 repository at or below the sources. A source you name is copied even when git
@@ -471,9 +473,11 @@ Input sharing runs pull and push on every input switch. A cut in the file manage
 sshbridge can share this machine's keyboard, mouse and touchpad with its
 peers, like deskflow. A hotkey (default Ctrl+Alt+Space) moves input along
 the cycle this machine → each target peer → this machine. Raw evdev events go
-over a dedicated ssh connection to `sshbridge input-sink` on the peer, which
-replays them through virtual uinput devices, so touchpads keep their libinput
-gestures and taps. Events keep their original timing on peers running Linux 6.5
+over a dedicated ssh connection, marked as low-latency traffic (DSCP EF), to
+`sshbridge input-sink` on the peer, which replays them through virtual uinput
+devices, so touchpads keep their libinput gestures and taps. Capture runs in a
+process of its own (`sshbridge __input`), so the daemon's transfers and shares
+never delay input; the daemon restarts it when it ends. Events keep their original timing on peers running Linux 6.5
 or later; on older kernels network bursts make touchpad motion stutter. On every switch, files on the clipboard of the machine
 input leaves are pulled from it and pushed to the machine it enters
 (`clipboard push|pull`; needs `wl-clipboard` on both and `clipboard: true`).
@@ -505,7 +509,9 @@ within 2 s; touchscreens and tablets are never captured.
 
 A switch waits until every key, button and finger is up (at most 1 s, then
 held keys are released on the side losing input). While a peer has input,
-this machine sees none of it. Connections to all targets stay open and
+this machine sees none of it. Keyboards and touchpads stay grabbed while
+input is here too and are replayed through a virtual device, so a gesture or
+scroll that spans a switch never leaves stale touches behind. Connections to all targets stay open and
 reconnect after 5 s, doubling up to 1 min; when the active peer's connection
 drops, input returns here and a desktop notification says so. The peer
 releases everything after 3 s without data, and its virtual devices disappear

@@ -114,6 +114,11 @@ module SSHBridge
       runtime_dir / "#{peer}.sock"
     end
 
+    # The socket of *peer*'s transfer connection (`SSH.rsh`).
+    def bulk_socket(peer : String) : Path
+      runtime_dir / "#{peer}.bulk"
+    end
+
     def username : String
       System::User.find_by(id: LibC.getuid.to_s).username
     end

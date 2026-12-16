@@ -92,8 +92,9 @@ module SSHBridge::Input
       (dir << 30) | (size.to_u64 << 16) | (type.ord.to_u64 << 8) | nr.to_u64
     end
 
-    EVIOCGID  = ioc(READ, 'E', 0x02, sizeof(LibInput::Id))
-    EVIOCGRAB = ioc(WRITE, 'E', 0x90, sizeof(Int32))
+    EVIOCGID      = ioc(READ, 'E', 0x02, sizeof(LibInput::Id))
+    EVIOCGRAB     = ioc(WRITE, 'E', 0x90, sizeof(Int32))
+    EVIOCSCLOCKID = ioc(WRITE, 'E', 0xa0, sizeof(Int32))
 
     def self.eviocgkey(size : Int) : UInt64
       ioc(READ, 'E', 0x18, size)

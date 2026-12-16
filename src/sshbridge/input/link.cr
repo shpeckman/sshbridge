@@ -12,7 +12,8 @@ module SSHBridge::Input
     end
 
     CONNECT_TIMEOUT = 10.seconds
-    QUEUE           = 1024
+    # Bytes waiting for ssh beyond which the link counts as stalled.
+    BACKLOG = 64 * 1024
 
     getter peer : String
     getter state = State::Connecting
@@ -21,8 +22,14 @@ module SSHBridge::Input
     getter screen : Int32? = nil
     # Pointer speed factor applied to input sent over this link.
     property scale = 1.0
-    @output = Channel(Bytes).new(QUEUE)
     @process : Process? = nil
+    # `#send` appends to the pending buffer; the writer fiber swaps it with
+    # the sending buffer and writes that, so sending never allocates.
+    @pending = Bytes.new(BACKLOG)
+    @pending_size = 0
+    @sending = Bytes.new(BACKLOG)
+    @wake = Channel(Nil).new(1)
+    @flushing = false
 
     def initialize(@peer : String, @messages : Channel(Router::Message))
       spawn run
@@ -33,22 +40,24 @@ module SSHBridge::Input
       @state.ready?
     end
 
-    # Queues *bytes*; false when the link is closed or its queue is full.
+    # Queues a copy of *bytes*; false when the link is closed or `BACKLOG`
+    # bytes already wait.
     def send(bytes : Bytes) : Bool
       return false unless ready?
-      select
-      when @output.send(bytes) then true
-      else
-        false
+      return false if @pending_size + bytes.size > BACKLOG
+      bytes.copy_to(@pending.to_unsafe + @pending_size, bytes.size)
+      @pending_size += bytes.size
+      unless @flushing
+        @flushing = true
+        @wake.send(nil)
       end
-    rescue Channel::ClosedError
-      false
+      true
     end
 
     def close : Nil
       return if @state.closed?
       @state = State::Closed
-      @output.close
+      @wake.close
       @process.try { |process| process.terminate rescue nil }
     end
 
@@ -90,9 +99,14 @@ module SSHBridge::Input
     end
 
     private def write(input : IO) : Nil
-      while bytes = @output.receive?
-        input.write(bytes)
-        input.flush
+      while @wake.receive?
+        while @pending_size > 0
+          @pending, @sending = @sending, @pending
+          size, @pending_size = @pending_size, 0
+          input.write(@sending[0, size])
+          input.flush
+        end
+        @flushing = false
       end
     rescue IO::Error
     end
@@ -110,10 +124,12 @@ module SSHBridge::Input
     end
 
     # A connection of its own (not sshbridge's shared one) with a remote
-    # terminal, which makes ssh disable Nagle's algorithm.
+    # terminal, which makes ssh disable Nagle's algorithm, marked as
+    # expedited so Wi-Fi sends it ahead of transfers (`SSH.rsh`).
     private def ssh_args : Array(String)
       ["-F", Paths.ssh_config.to_s, "-tt", "-e", "none",
        "-o", "BatchMode=yes", "-o", "ControlPath=none", "-o", "ConnectTimeout=5",
+       "-o", "IPQoS=ef",
        "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=3",
        @peer, "sshbridge", "input-sink"]
     end

@@ -24,6 +24,20 @@ describe SSHBridge::Input::Evdev do
     ]
   end
 
+  it "ends the touches of lifted slots" do
+    slots = {L::ABS_MT_POSITION_X => [10, 20]}
+    events = SSHBridge::Input::Evdev.abs_events({} of UInt16 => Int32, slots, 0, [1])
+    triples(events).should eq [
+      {L::EV_ABS, L::ABS_MT_SLOT, 0},
+      {L::EV_ABS, L::ABS_MT_POSITION_X, 10},
+      {L::EV_ABS, L::ABS_MT_SLOT, 1},
+      {L::EV_ABS, L::ABS_MT_POSITION_X, 20},
+      {L::EV_ABS, L::ABS_MT_TRACKING_ID, -1},
+      {L::EV_ABS, L::ABS_MT_SLOT, 0},
+      {L::EV_SYN, L::SYN_REPORT, 0},
+    ]
+  end
+
   it "has only the single-touch axes without slots" do
     events = SSHBridge::Input::Evdev.abs_events({L::ABS_X => 5}, {} of UInt16 => Array(Int32), nil)
     triples(events).should eq [{L::EV_ABS, L::ABS_X, 5}, {L::EV_SYN, L::SYN_REPORT, 0}]

@@ -123,6 +123,7 @@ module SSHBridge
       Command.new("relay", "", "Apply a relayed clipboard or notification event from stdin") { CLI.relay },
       Command.new("context", "", "Print the paired peers as context for a coding agent's session") { CLI.context },
       Command.new("input-sink", "", "Replay input a peer sends over ssh through local virtual devices") { Input::Sink.run },
+      Command.new("__input", "", "Capture and route input (run by the daemon)") { Input::Worker.run },
       Command.new("__wallet", "KEYFILE", "Open KWallet with a PAM key (run by login on the peer)", 1, 1) { |inv| Machine.open_wallet(inv.args.first) },
       Command.new("__update", "[-f]", "Update this machine only, reading the sudo password from stdin (run by a peer over ssh)",
         flags: [FORCE]) { |inv| CLI.update_here(inv.flag?("force")) },

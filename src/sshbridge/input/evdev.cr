@@ -18,6 +18,8 @@ module SSHBridge::Input
       @caps = uninitialized Caps
       begin
         @caps = read_caps
+        clock = LibC::CLOCK_MONOTONIC
+        Linux.ioctl(fd, Linux::EVIOCSCLOCKID, pointerof(clock), "EVIOCSCLOCKID")
       rescue ex
         @file.close
         raise ex
@@ -69,34 +71,42 @@ module SSHBridge::Input
     end
 
     # The current absolute-axis state as events ending in `SYN_REPORT`, so a
-    # peer's copy of the device that missed events while input was local
-    # catches up: every slot's values, then the current slot, then the
-    # single-touch axes. Tracking IDs are left out; the peer lifted its
-    # touches on release, and a finger down now stays ignored until lifted.
-    def abs_state : Array(LibInput::Event)
+    # copy of the device that missed events (a peer's while input was local,
+    # the local clone while it was remote) catches up: every slot's values,
+    # then the current slot, then the single-touch axes. Tracking IDs are
+    # left out, as the copy lifted its touches on release and a finger down
+    # now stays ignored until lifted; with *lift*, slots without a touch get
+    # tracking ID -1, ending touches the copy holds because the kernel
+    # dropped their end.
+    def abs_state(lift : Bool = false) : Array(LibInput::Event)
       codes = @caps.abs.keys
       axes = codes.reject { |code| mt?(code) }.to_h { |code| {code, abs_value(code)} }
       slots = {} of UInt16 => Array(Int32)
+      lifted = [] of Int32
       slot = nil
       if (info = @caps.abs[Linux::ABS_MT_SLOT]?)
         count = info[2] + 1
         codes.each do |code|
           slots[code] = mt_values(code, count) if mt?(code) && code != Linux::ABS_MT_SLOT && code != Linux::ABS_MT_TRACKING_ID
         end
+        if lift && @caps.abs.has_key?(Linux::ABS_MT_TRACKING_ID)
+          mt_values(Linux::ABS_MT_TRACKING_ID, count).each_with_index { |id, index| lifted << index if id < 0 }
+        end
         slot = abs_value(Linux::ABS_MT_SLOT)
       end
-      Evdev.abs_events(axes, slots, slot)
+      Evdev.abs_events(axes, slots, slot, lifted)
     end
 
     # Builds the events of `#abs_state` from single-touch *axes* (code =>
-    # value), per-slot *slots* (code => one value per slot) and the current
-    # *slot*.
-    def self.abs_events(axes : Hash(UInt16, Int32), slots : Hash(UInt16, Array(Int32)), slot : Int32?) : Array(LibInput::Event)
+    # value), per-slot *slots* (code => one value per slot), the current
+    # *slot* and the *lifted* slots, which get tracking ID -1.
+    def self.abs_events(axes : Hash(UInt16, Int32), slots : Hash(UInt16, Array(Int32)), slot : Int32?, lifted : Array(Int32) = [] of Int32) : Array(LibInput::Event)
       events = [] of LibInput::Event
-      count = slots.each_value.max_of?(&.size) || 0
+      count = {slots.each_value.max_of?(&.size) || 0, (lifted.max? || -1) + 1}.max
       count.times do |index|
         events << event(Linux::EV_ABS, Linux::ABS_MT_SLOT, index)
         slots.each { |code, values| events << event(Linux::EV_ABS, code, values[index]) if index < values.size }
+        events << event(Linux::EV_ABS, Linux::ABS_MT_TRACKING_ID, -1) if lifted.includes?(index)
       end
       events << event(Linux::EV_ABS, Linux::ABS_MT_SLOT, slot) if slot
       axes.each { |code, value| events << event(Linux::EV_ABS, code, value) }

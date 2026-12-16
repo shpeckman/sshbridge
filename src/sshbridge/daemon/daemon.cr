@@ -8,7 +8,7 @@ module SSHBridge
     @seen = {} of String => Sighting
     @links = {} of String => Link
     @started_at = Time.utc
-    @router : Input::Router? = nil
+    @input : Input::Supervisor? = nil
 
     def initialize
       @config = Config.load
@@ -51,8 +51,8 @@ module SSHBridge
       when "jobs"         then @queue.list.to_json
       when "job"          then job(request["id"].as_i).to_json
       when "cancel"       then @queue.cancel(request["id"].as_i).to_json
-      when "input_status" then router.request("status")
-      when "input_switch" then router.request("switch", request["target"]?.try(&.as_s?))
+      when "input_status" then input.request("status")
+      when "input_switch" then input.request("switch", request["target"]?.try(&.as_s?))
       when "share_list"   then @shares.list.to_json
       when "share_sync"   then @shares.sync(request["name"].as_s, request["peer"]?.try(&.as_s?)).to_json
       when "share_run"    then @shares.requested(request["name"].as_s, request["peer"].as_s).to_json
@@ -63,17 +63,17 @@ module SSHBridge
       end
     end
 
-    # Starts sharing input when the config has an `input:` section; config
-    # changes to it apply on restart.
+    # Starts sharing input, in a process of its own, when the config has an
+    # `input:` section; config changes to it apply on restart.
     private def start_input : Nil
-      config = @config.input || return
-      router = Input::Router.new(config, @store.values.map(&.name)) { |message| @relay.notify("sshbridge input", message) }
-      router.start
-      @router = router
+      return unless @config.input
+      input = Input::Supervisor.new { |message| @relay.notify("sshbridge input", message) }
+      input.start
+      @input = input
     end
 
-    private def router : Input::Router
-      @router || raise Error.new("input sharing is off; add 'input: {}' to #{Paths.config_file} and run: sshbridge restart")
+    private def input : Input::Supervisor
+      @input || raise Error.new("input sharing is off; add 'input: {}' to #{Paths.config_file} and run: sshbridge restart")
     end
 
     private def reload : String
@@ -191,7 +191,10 @@ module SSHBridge
 
     private def apply_routes(peers : Array(Peer)) : Nil
       SSH.write_config(@store.values)
-      peers.each { |peer| @links[peer.name]?.try &.wake }
+      peers.each do |peer|
+        @links[peer.name]?.try &.wake
+        SSH.close_bulk(peer.name)
+      end
     end
 
     private def on_lan?(name : String) : Bool
@@ -199,7 +202,10 @@ module SSHBridge
     end
 
     private def sync_links : Nil
-      (@links.keys - @store.peers.keys).each { |name| @links.delete(name).try &.stop }
+      (@links.keys - @store.peers.keys).each do |name|
+        @links.delete(name).try &.stop
+        SSH.close_bulk(name)
+      end
       @store.peers.each_key do |name|
         @links[name] = Link.new(name, @config.forwards(name)).tap(&.start) unless @links.has_key?(name)
       end
@@ -243,6 +249,7 @@ module SSHBridge
     private def shutdown(server : Control::Server, discovery : Discovery) : NoReturn
       Log.info { "#{@config.name}: shutting down" }
       @queue.shutdown
+      @input.try(&.stop)
       @links.each_value(&.stop)
       discovery.close
       server.close

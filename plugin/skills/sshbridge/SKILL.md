@@ -22,7 +22,7 @@ manages their SSH keys and connections. Peer names are lowercase hostnames.
   display manager) and `sshbridge update` (sudo password dialog; updates
   this machine only).
 - Never invoke `sshbridge relay`, `context`, `input-sink`, `__share`,
-  `__update`, `__plugins`, `__wallet` or `__complete`: peers and hooks call them.
+  `__input`, `__update`, `__plugins`, `__wallet` or `__complete`: peers and hooks call them.
 
 ## Look
 

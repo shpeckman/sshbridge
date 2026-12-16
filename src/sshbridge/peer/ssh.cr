@@ -69,9 +69,26 @@ module SSHBridge
       path[home.size + 1..] if path.starts_with?("#{home}/")
     end
 
-    # Remote shell command for `rsync -e`.
+    # Seconds a transfer connection stays open after its last transfer.
+    BULK_PERSIST = 60
+
+    # Remote shell command for `rsync -e`. Transfers share a connection of
+    # their own, apart from the interactive one, and mark it as bulk traffic
+    # so Wi-Fi sends sessions and shared input ahead of them.
     def rsh : String
-      "ssh -F '#{Paths.ssh_config}'"
+      Dir.mkdir_p(Paths.runtime_dir, 0o700)
+      "ssh -F '#{Paths.ssh_config}' -o ControlMaster=auto -o 'ControlPath=#{Paths.bulk_socket("%n")}' " \
+      "-o ControlPersist=#{BULK_PERSIST} -o IPQoS=cs1"
+    end
+
+    # Makes *peer*'s transfer connection take no new transfers, so the next
+    # one connects to its current address; running transfers finish.
+    def close_bulk(peer : String) : Nil
+      socket = Paths.bulk_socket(peer)
+      return unless File.exists?(socket)
+      Process.run("ssh", args("-o", "ControlPath=#{socket}", "-O", "stop", peer),
+        output: Process::Redirect::Close, error: Process::Redirect::Close)
+    rescue File::Error | IO::Error
     end
 
     # Returns the bridge's public user key, generating the key pair on first use.

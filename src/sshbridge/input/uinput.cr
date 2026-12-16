@@ -37,6 +37,14 @@ module SSHBridge::Input
       @file.write(Slice.new(pointerof(event).as(UInt8*), Linux::EVENT_SIZE))
     end
 
+    # Writes *events* with one system call, each stamped like `#write` stamps
+    # its *time*.
+    def write(events : Array(LibInput::Event)) : Nil
+      return if events.empty?
+      events.each { |event| track(event.type, event.code, event.value) }
+      @file.write(Slice.new(events.to_unsafe.as(UInt8*), events.size * Linux::EVENT_SIZE))
+    end
+
     # Lifts every touch and releases every held key and button. Returns
     # whether anything was held.
     def release : Bool

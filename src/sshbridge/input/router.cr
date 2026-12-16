@@ -1,16 +1,20 @@
 module SSHBridge::Input
   # :nodoc:
   #
-  # Captures local input devices inside the sshbridge daemon and routes them
-  # to this machine or to one peer. A single fiber owns all state and handles
-  # `Message`s; device readers, links, control requests and timers feed it.
+  # Captures local input devices in the `sshbridge __input` process
+  # (`Worker`) and routes them to this machine or to one peer. A single fiber
+  # owns all state and handles `Message`s; device readers, links, control
+  # requests and timers feed it. Routing a frame allocates nothing, so the
+  # garbage collector seldom stops it.
   #
-  # Keyboards are grabbed at all times and replayed through a local uinput
-  # clone while input is local, so the hotkey never reaches local programs.
-  # Pointers and touchpads are grabbed only while input is remote. Switches
-  # wait until no key, button or finger is down, at most `SWITCH_DEADLINE`.
-  # Links to the configured targets stay open and reconnect with backoff, so a
-  # switch only reroutes events.
+  # Keyboards and touchpads are grabbed at all times and replayed through a
+  # local uinput clone while input is local: the hotkey never reaches local
+  # programs, and libinput never misses a touchpad's slot changes (it does
+  # not resync a device after an ungrab and then misreads touches until the
+  # device is reopened). Pointers are grabbed only while input is remote.
+  # Switches wait until no key, button or finger is down, at most
+  # `SWITCH_DEADLINE`. Links to the configured targets stay open and reconnect
+  # with backoff, so a switch only reroutes events.
   class Router
     LOCAL = "local"
 
@@ -21,7 +25,8 @@ module SSHBridge::Input
     RETRY           = 5.seconds
     RETRY_MAX       = 1.minute
 
-    record Frame, device : UInt16, events : Array(LibInput::Event)
+    # A device's next frame is in its `Device#events`.
+    record Frame, device : UInt16
     record Resync, device : UInt16, keys : Set(UInt16)
     record DeviceGone, device : UInt16
     record LinkUp, link : Link
@@ -30,21 +35,40 @@ module SSHBridge::Input
     record Request, command : String, target : String?, reply : Channel(String)
     record Deadline
     record Tick
-    alias Message = Frame | Resync | DeviceGone | LinkUp | LinkDown | Reconnect | Request | Deadline | Tick
+    record Stop, done : Channel(Nil)
+    alias Message = Frame | Resync | DeviceGone | LinkUp | LinkDown | Reconnect | Request | Deadline | Tick | Stop
 
     private class Device
       getter id : UInt16
       getter evdev : Evdev
       getter held = Set(UInt16).new
+      # The frame being read; the reader refills it once the router consumed it.
+      getter events = Array(LibInput::Event).new(64)
       property clone : Uinput? = nil
       # Sub-unit motion carried between scaled REL_X and REL_Y events.
       @remainder = StaticArray(Float64, 2).new(0.0)
+      @consumed = Channel(Nil).new(1)
 
       def initialize(@id, @evdev)
       end
 
       def keyboard? : Bool
         @evdev.kind.keyboard?
+      end
+
+      def touchpad? : Bool
+        @evdev.kind.touchpad?
+      end
+
+      # Hands `#events` back to the reader.
+      def consumed : Nil
+        @consumed.send(nil) unless @consumed.closed?
+      end
+
+      # Waits until the router consumed `#events`; raises `Channel::ClosedError`
+      # once the device is closed.
+      def wait_consumed : Nil
+        @consumed.receive
       end
 
       # Scales relative motion by *factor*, carrying the fraction to the next
@@ -62,6 +86,7 @@ module SSHBridge::Input
       end
 
       def close : Nil
+        @consumed.close
         @evdev.close
         @clone.try(&.close)
       end
@@ -82,6 +107,9 @@ module SSHBridge::Input
     @waiters = [] of Channel(String)
     @swallowed = Set(UInt16).new
     @last_scan = Time.instant
+    # Reused for every frame sent to a peer.
+    @frame = IO::Memory.new(4096)
+    @stopped = false
 
     # Routes input between this machine and *peers*, the paired peer names;
     # *notify* shows a desktop notification on this machine.
@@ -96,7 +124,23 @@ module SSHBridge::Input
       scan
       @targets.each { |peer| connect(peer) }
       log "started; hotkey #{@config.hotkey} cycles #{cycle.join(" → ")}"
-      spawn { loop { handle(@messages.receive) } }
+      spawn do
+        until @stopped
+          message = @messages.receive
+          begin
+            handle(message)
+          rescue ex
+            log "#{ex.class}: #{ex.message}"
+          end
+        end
+      end
+    end
+
+    # Closes the links and releases the devices, destroying their clones.
+    def stop : Nil
+      done = Channel(Nil).new(1)
+      @messages.send(Stop.new(done))
+      done.receive
     end
 
     # Answers the control *command* `status` or `switch` (to *target*, or the
@@ -118,7 +162,18 @@ module SSHBridge::Input
       in Request    then answer_request(message)
       in Deadline   then try_switch
       in Tick       then tick
+      in Stop       then shutdown(message.done)
       end
+    end
+
+    private def shutdown(done : Channel(Nil)) : Nil
+      @stopped = true
+      @links.each_value(&.close)
+      @links.clear
+      @devices.each_value(&.close)
+      @devices.clear
+      log "stopped"
+      done.send(nil)
     end
 
     private def cycle : Array(String)
@@ -135,7 +190,12 @@ module SSHBridge::Input
 
     private def frame(message : Frame) : Nil
       device = @devices[message.device]? || return
-      events = message.events
+      frame(device, device.events)
+    ensure
+      device.try(&.consumed)
+    end
+
+    private def frame(device : Device, events : Array(LibInput::Event)) : Nil
       events.each do |event|
         next unless event.type == Linux::EV_KEY
         event.value == 0 ? device.held.delete(event.code) : device.held.add(event.code)
@@ -159,6 +219,7 @@ module SSHBridge::Input
         events << event(Linux::EV_SYN, Linux::SYN_REPORT, 0)
         route(device, events)
       end
+      sync(device, lift: true)
       try_switch
     end
 
@@ -186,9 +247,10 @@ module SSHBridge::Input
 
     private def route(device : Device, events : Array(LibInput::Event)) : Nil
       if @active == LOCAL
-        device.clone.try { |clone| events.each { |event| clone.write(event.type, event.code, event.value) } }
+        device.clone.try(&.write(events))
       elsif (link = @links[@active]?) && link.ready?
-        io = IO::Memory.new(9 + events.size * 11)
+        io = @frame
+        io.clear
         time = events.last.time
         Protocol.time(io, (time.sec * 1_000_000 + time.usec).to_u64!)
         events.each do |event|
@@ -236,11 +298,7 @@ module SSHBridge::Input
           @links[@active]?.try(&.send(RELEASE_FRAME))
         end
         previous, @active = @active, target
-        @devices.each_value do |device|
-          device.reset_motion
-          grab(device)
-          sync(device) unless target == LOCAL
-        end
+        retarget
         log "input goes to #{target}"
         carry_clipboard(previous, target)
       end
@@ -261,18 +319,28 @@ module SSHBridge::Input
       log "clipboard: #{ex.message}"
     end
 
+    # Points every device at the new `@active` target.
+    private def retarget : Nil
+      @devices.each_value do |device|
+        device.reset_motion
+        grab(device)
+        sync(device)
+      end
+    end
+
     private def grab(device : Device) : Nil
       device.evdev.grab(!device.clone.nil? || @active != LOCAL)
     rescue ex : RuntimeError
       log "#{device.evdev.caps.name}: #{ex.message}"
     end
 
-    # Brings the peer's copy of a touchpad up to date: while input was local
-    # it missed the slot and axis changes the kernel reports only once, and
-    # would put the next touches in the wrong slot or see them jump.
-    private def sync(device : Device) : Nil
-      return unless device.evdev.kind.touchpad?
-      route(device, device.evdev.abs_state)
+    # Brings the active target's copy of a touchpad (its local clone or the
+    # peer's device) up to date: it missed the slot and axis changes the
+    # kernel reports only once, and would put the next touches in the wrong
+    # slot or see them jump. *lift* ends touches it still holds.
+    private def sync(device : Device, lift : Bool = false) : Nil
+      return unless device.touchpad?
+      route(device, device.evdev.abs_state(lift))
     rescue ex : RuntimeError
       log "#{device.evdev.caps.name}: #{ex.message}"
     end
@@ -309,7 +377,7 @@ module SSHBridge::Input
       log "#{peer}: #{reason}" unless @backoff.has_key?(peer)
       if @active == peer
         @active = LOCAL
-        @devices.each_value { |device| grab(device) }
+        retarget
         notify("Lost #{peer} (#{reason}); input is local again")
       end
       if @pending == peer
@@ -374,8 +442,8 @@ module SSHBridge::Input
         if !evdev.capture?(@config.devices)
           evdev.close
           @ignored << path
-        elsif evdev.kind.keyboard? && evdev.keys_down?
-          evdev.close # grabbing now would leave the key stuck locally; retry later
+        elsif (evdev.kind.keyboard? || evdev.kind.touchpad?) && evdev.keys_down?
+          evdev.close # grabbing now would leave the key or touch stuck locally; retry later
         else
           add(evdev)
         end
@@ -385,17 +453,19 @@ module SSHBridge::Input
     private def add(evdev : Evdev) : Nil
       @next_id &+= 1
       device = Device.new(@next_id, evdev)
-      if device.keyboard?
+      if device.keyboard? || device.touchpad?
         device.clone = begin
           Uinput.new(evdev.caps)
         rescue ex : Error | RuntimeError | File::Error
-          log "#{evdev.caps.name}: no local clone (#{ex.message}); the hotkey also reaches local programs"
+          effect = device.keyboard? ? "the hotkey also reaches local programs" : "it may misread touches after switching back"
+          log "#{evdev.caps.name}: no local clone (#{ex.message}); #{effect}"
           nil
         end
       end
       @devices[device.id] = device
       grab(device)
       @links.each_value { |link| announce(link, device) if link.ready? }
+      sync(device)
       spawn read(device)
       log "captured #{evdev.caps.name} (#{evdev.kind.to_s.downcase}, #{evdev.path})"
     end
@@ -411,11 +481,12 @@ module SSHBridge::Input
       try_switch
     end
 
-    # Reads frames until the device disappears. After `SYN_DROPPED` the
-    # kernel discards events up to the next `SYN_REPORT`; the key state is
-    # then read back with `Evdev#keys`.
+    # Reads frames into `Device#events` until the device disappears or is
+    # closed, waiting after each until the router consumed it. After
+    # `SYN_DROPPED` the kernel discards events up to the next `SYN_REPORT`;
+    # the key state is then read back with `Evdev#keys`.
     private def read(device : Device) : Nil
-      events = [] of LibInput::Event
+      events = device.events
       dropped = false
       loop do
         event = device.evdev.read
@@ -430,16 +501,17 @@ module SSHBridge::Input
               @messages.send(Resync.new(device.id, device.evdev.keys))
             else
               events << event
-              @messages.send(Frame.new(device.id, events))
-              events = [] of LibInput::Event
+              @messages.send(Frame.new(device.id))
+              device.wait_consumed
+              events.clear
             end
           end
         elsif !dropped && Linux::FORWARDED.includes?(event.type)
           events << event
         end
       end
-    rescue IO::Error | RuntimeError
-      @messages.send(DeviceGone.new(device.id))
+    rescue IO::Error | RuntimeError | Channel::ClosedError
+      @messages.send(DeviceGone.new(device.id)) unless @stopped
     end
 
     # --- control ---

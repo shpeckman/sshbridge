@@ -239,9 +239,10 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
   see README) on the machine whose devices are shared, after
   `sshbridge restart`. Receiving peers need `sshbridge enable --input`.
   Both machines need the same sshbridge version. Receiving peers on Linux
-  older than 6.5 lose touchpad motion when Wi-Fi delivers events in bursts. Keyboards are always
-  grabbed (replayed locally through a virtual device); pointers and touchpads
-  only while a peer has input. Stop deskflow or similar tools first;
+  older than 6.5 lose touchpad motion when Wi-Fi delivers events in bursts. Keyboards and
+  touchpads are always grabbed (replayed locally through a virtual device);
+  pointers only while a peer has input. Capture runs in a process of its own
+  (`sshbridge __input`), which the daemon restarts when it ends. Stop deskflow or similar tools first;
   `doctor` warns when one runs. When the active peer drops, input returns
   local with a desktop notification. Each switch also runs
   `clipboard pull`/`push` for copied files.
@@ -254,7 +255,7 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
   overwritten files go to `.sshbridge-trash/<time>/` in the share (kept 30
   days). Shares may not overlap. Out of inotify watches: daemon log says
   `raise fs.inotify.max_user_watches`.
-- `sshbridge relay`, `sshbridge context`, `sshbridge input-sink`, `sshbridge __share`, `sshbridge __update`, `sshbridge __install`, `sshbridge __plugins`, `sshbridge __wallet` and `sshbridge __complete` are
+- `sshbridge relay`, `sshbridge context`, `sshbridge input-sink`, `sshbridge __share`, `sshbridge __input`, `sshbridge __update`, `sshbridge __install`, `sshbridge __plugins`, `sshbridge __wallet` and `sshbridge __complete` are
   internal (peers, the agent plugin's SessionStart hook and shell completion
   call them); do not invoke them.
 - A peer named like a command (`status`, `logs`, ...) cannot use the
