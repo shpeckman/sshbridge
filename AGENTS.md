@@ -235,7 +235,9 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
   rejects image and file events; text still works.
 - Input sharing is on when config.yml has an `input:` section (`input: {}`
   for defaults; keys `hotkey` default `ctrl+alt+space`, `targets` default
-  every paired peer, `devices` name substrings, `scale` peer → factor > 0;
+  every paired peer, `devices` name substrings, `ignore` name substrings
+  never captured (default `[poltergeist]`, whose virtual devices always act on
+  this machine, also while a peer has input), `scale` peer → factor > 0;
   see README) on the machine whose devices are shared, after
   `sshbridge restart`. Receiving peers need `sshbridge enable --input`.
   Both machines need the same sshbridge version. Receiving peers on Linux

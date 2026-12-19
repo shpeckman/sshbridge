@@ -11,6 +11,9 @@ module SSHBridge::Input
     getter hotkey : String = "ctrl+alt+space"
     getter targets : Array(String)? = nil
     getter devices : Array(String) = [] of String
+    # Devices that stay with this machine wherever input goes. poltergeist's
+    # are the virtual keyboard and mouse a program drives this desktop with.
+    getter ignore : Array(String) = ["poltergeist"]
     @[YAML::Field(converter: SSHBridge::Input::Config::Factors)]
     getter scale : Hash(String, Float64) = {} of String => Float64
 
@@ -27,6 +30,14 @@ module SSHBridge::Input
     end
 
     def initialize
+    end
+
+    # Whether a device called *name* is shared: none of `#ignore` is in its
+    # name, and one of `#devices` is, unless that is empty.
+    def shares?(name : String) : Bool
+      name = name.downcase
+      return false if @ignore.any? { |part| name.includes?(part.downcase) }
+      @devices.empty? || @devices.any? { |part| name.includes?(part.downcase) }
     end
 
     def after_initialize

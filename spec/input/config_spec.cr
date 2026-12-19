@@ -7,6 +7,7 @@ describe SSHBridge::Input::Config do
     config.hotkey.should eq "ctrl+alt+space"
     config.targets.should be_nil
     config.devices.should be_empty
+    config.ignore.should eq ["poltergeist"]
     config.scale.should be_empty
   end
 
@@ -16,6 +17,20 @@ describe SSHBridge::Input::Config do
     config.targets.should eq ["nas"]
     config.devices.should eq ["Touchpad"]
     config.scale.should eq({"nas" => 1.5, "mainframe" => 2.0})
+  end
+
+  it "shares every device but the ignored ones" do
+    config = SSHBridge::Config.from_yaml("input: {}").input.not_nil!
+    config.shares?("AT Translated Set 2 keyboard").should be_true
+    config.shares?("poltergeist keyboard 4711").should be_false
+
+    config = SSHBridge::Config.from_yaml("input: {devices: [touchpad, Mouse], ignore: [gaming]}").input.not_nil!
+    config.shares?("ELAN Touchpad").should be_true
+    config.shares?("AT Translated Set 2 keyboard").should be_false
+    config.shares?("USB GAMING MOUSE").should be_false
+    config.shares?("poltergeist touchpad 1").should be_true
+
+    SSHBridge::Config.from_yaml("input: {ignore: []}").input.not_nil!.shares?("poltergeist mouse 1").should be_true
   end
 
   it "rejects invalid settings" do
