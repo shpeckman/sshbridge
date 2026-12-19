@@ -35,6 +35,7 @@ import {
 	truncateTail,
 	type WriteOperations,
 } from "@earendil-works/pi-coding-agent";
+import { guard } from "../shared/guard.ts";
 
 const BINARY = "sshbridge";
 // Context and footer are refreshed at most this often.
@@ -44,18 +45,6 @@ const SSH_FAILED = 255;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 const GREP_LIMIT = 100;
 const FIND_LIMIT = 1000;
-
-// sshbridge commands an agent must not run, and the ones that need the user's
-// consent first. Matched against bash commands the model issues.
-const GUARD: { pattern: RegExp; action: "block" | "confirm"; reason: string }[] = [
-	{ pattern: /\bsshbridge\s+(pair|enable|disable|connect|config\s+edit)\b/, action: "block", reason: "needs the user at the terminal; ask them to run it" },
-	{ pattern: /\bsshbridge\s+(relay|context|input-sink|__\w+)\b/, action: "block", reason: "is internal to sshbridge" },
-	{ pattern: /\bsshbridge\s+reboot\b/, action: "confirm", reason: "reboots the peer" },
-	{ pattern: /\bsshbridge\s+login\b/, action: "confirm", reason: "restarts the peer's display manager" },
-	{ pattern: /\bsshbridge\s+update\b/, action: "confirm", reason: "installs a new sshbridge with sudo" },
-	{ pattern: /\bsshbridge\s+input\s+switch\b/, action: "confirm", reason: "moves the keyboard and mouse to another machine" },
-	{ pattern: /\bsshbridge\s+(send|get|cp)\b.*\s--delete\b/, action: "confirm", reason: "deletes destination files the source lacks" },
-];
 
 interface PeerStatus {
 	name: string;
@@ -540,12 +529,11 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("tool_call", async (event, ctx) => {
 		if (!isToolCallEventType("bash", event)) return;
-		const rule = GUARD.find(({ pattern }) => pattern.test(event.input.command));
-		if (!rule) return;
-		const reason = `this sshbridge command ${rule.reason}`;
-		if (rule.action === "block") return { block: true, reason: `Blocked: ${reason}` };
-		if (!ctx.hasUI) return { block: true, reason: `Blocked: ${reason}, and no user is here to allow it` };
-		const ok = await ctx.ui.confirm("sshbridge", `Allow ${event.input.command}?\nIt ${rule.reason}.`);
+		const verdict = guard(event.input.command, peers.map((p) => p.name));
+		if (!verdict || verdict.decision === "allow") return;
+		if (verdict.decision === "deny") return { block: true, reason: `Blocked: ${verdict.reason}` };
+		if (!ctx.hasUI) return { block: true, reason: `Blocked, as no user is here to allow it: ${verdict.reason}` };
+		const ok = await ctx.ui.confirm("sshbridge", `Allow ${event.input.command}?\n${verdict.reason}`);
 		if (!ok) return { block: true, reason: "The user declined it" };
 	});
 }

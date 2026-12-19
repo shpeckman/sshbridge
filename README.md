@@ -145,6 +145,7 @@ A first word that names a paired peer is always taken as PEER; write
 | `sshbridge send [PEER] [PATH...] [-t DIR] [-a] [--delete] [-n] [-d\|-w] [--json]` | Copies files/directories to DIR on PEER (default: PEER's inbox); without PATH, the current directory to the same place below PEER's home (`send --delete` mirrors it). `-a`/`--all` includes `.git` and files git ignores; `-n`/`--dry-run` lists what would be copied (and `deleting PATH`) without copying; `--delete` also deletes destination files the source lacks, moving them and overwritten files to `.sshbridge-trash/YYYYMMDD-HHMMSS/` in the destination; follows the job on a terminal, else queues it (`-d`/`--detach`, `-w`/`--wait` force either); `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
 | `sshbridge get [PEER] [PATH...] [-t DIR] [-a] [--delete] [-n] [-d\|-w] [--json]` | Copies remote PATHs to local DIR (default: local inbox); without PATH, PEER's copy of the current directory into it. `-a`/`--all` includes `.git` and files git ignores; `-n`/`--dry-run` lists what would be copied (and `deleting PATH`) without copying; `--delete` also deletes destination files the source lacks, moving them and overwritten files to `.sshbridge-trash/YYYYMMDD-HHMMSS/` in the destination; follows the job on a terminal, else queues it (`-d`/`--detach`, `-w`/`--wait` force either); `--json` prints the job (`{"job":…,"queued":…}`), or with `--wait` the finished job once it ends, exiting with its outcome |
 | `sshbridge jobs [--json]` | Lists running, queued and recent jobs with progress or outcome |
+| `sshbridge events [--json]` | Prints the state of peers, jobs, shares and input, then each again whenever it changes, until interrupted. With `--json` one `{"topic": ..., "data": ...}` object per line |
 | `sshbridge watch [ID]` | Follows a job (default: the newest active one, else the newest): progress for transfers, live output for `run -d`; exits with the job's outcome. Ctrl-C stops watching, not the job |
 | `sshbridge cancel [ID]` | Stops a queued or running job (default on a terminal: the newest active one; without a terminal ID is required) |
 | `sshbridge logs [-f] [-n LINES]` | The service log (journalctl); `-f` follows it |
@@ -209,15 +210,28 @@ Claude Code gets:
 
 - the `sshbridge` skill, so the agent runs commands and copies files on your
   paired machines when you mention them;
-- a SessionStart hook listing the peers (also after `/clear` and compaction);
-- a PreToolUse hook on Bash: read-only commands (`status`, `jobs`, `share
+- the peers in its system prompt, and a note beside your next prompt when one
+  comes, goes or changes route;
+- tools `run` (a bash command on a peer) and `copy` (scp-style), each with
+  permission rules of its own (`mcp__sshbridge__run`, `mcp__sshbridge__copy`);
+- a report when a background job it started ends, which also wakes an idle
+  session, so it does not poll;
+- live state in the footer: peers and routes, where input goes, active jobs and
+  failing shares, with a toast when a peer drops or a share fails. `/bridge`
+  opens a pane with the same, plus buttons to cancel jobs and sync shares;
+- a guard on sshbridge commands: read-only ones (`status`, `jobs`, `share
   list`, `doctor`, `input status`, `config show`, `logs`, `watch`) run without a
-  permission prompt; `pair`, `enable`, `disable`, `connect`, `config edit` and
-  the internal commands are denied; `reboot`, `login`, `update`, `input
-  switch` and `--delete` transfers ask you first;
-- `/sshbridge:peers`, which shows peers, routes and jobs;
+  permission prompt, unless a rule of yours asks; `pair`, `enable`, `disable`,
+  `connect`, `config edit` and the internal commands are denied; `reboot`,
+  `login`, `update`, `unpair`, `restart --force`, `input switch`, `share remove`
+  and `--delete` transfers ask you first;
+- `/sshbridge:peers`, which shows peers, routes and jobs without a model turn;
 - the `sshbridge:peer` subagent, which does multi-step work on a peer and
   reports back.
+
+It needs Claude Code 2.1.352 or newer; older versions do not load it. Live
+state and job reports need a daemon with `sshbridge events`; with an older one
+the rest works and a toast asks you to update.
 
 ```
 /plugin marketplace add shpeckman/sshbridge
@@ -234,9 +248,7 @@ pi gets:
   paths in your home mean the same place in NAME's home, and `bash` runs in
   NAME's copy of the working directory. `/peer local` ends it; `/peers` lists
   the peers. `grep` needs `rg` on the peer, `find` uses `fd` when it is there;
-- the same `sshbridge` skill, and a guard that blocks `pair`, `enable` and the
-  other interactive commands and asks before `reboot`, `login`, `update`,
-  `input switch` and `--delete`.
+- the same `sshbridge` skill and the same guard (`plugin/shared/guard.ts`).
 
 ```
 pi install /usr/local/share/sshbridge/plugin

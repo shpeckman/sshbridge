@@ -1,6 +1,10 @@
 {
   "name": "sshbridge",
-  "description": "Use the user's paired sshbridge machines: run commands, copy files, check status",
+  "description": "Use the user's paired sshbridge machines: run commands, copy files, follow jobs, check status",
   "author": { "name": "shpeckman" },
-  "license": "MIT"
+  "license": "MIT",
+  "engines": { "claude-code": ">=2.1.352" },
+  "network": { "hosts": [] },
+  "hooks": "./claude/hooks/hooks.json",
+  "types": "./claude/types/index.d.ts"
 }
