@@ -143,6 +143,21 @@ test('run passes the command to bash on the peer and reports its exit status', a
   expect(unknown.deny).toMatch(/not a paired peer; paired: mainframe/)
 })
 
+test('a background run is labelled with its own command, where sshbridge can', async ($, on) => {
+  const { ran, answers } = engine(on, { run: { stdout: '{"job":{"id":7},"queued":true}' } })
+  await $.session.start(START)
+  const start = () =>
+    $.tool.run({
+      tool_use_id: 't', tool: 'mcp__sshbridge__run', peer: 'mainframe', command: 'make', directory: '~/src', background: true,
+    })
+  await start()
+  expect(ran.at(-1)?.slice(0, 6)).toEqual(['sshbridge', 'run', '-d', '--json', '--label=cd ~/src && make', 'mainframe'])
+
+  answers.run = { exitCode: 2, stderr: "sshbridge: unknown option '--label=cd ~/src && make'" }
+  await start()
+  expect(ran.at(-1)?.slice(0, 5)).toEqual(['sshbridge', 'run', '-d', '--json', 'mainframe'])
+})
+
 test('copy expands ~ on this side only', async ($, on) => {
   const { ran } = engine(on, { cp: { stdout: 'done  1KB' } })
   await $.session.start(START)

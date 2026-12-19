@@ -63,10 +63,11 @@ module SSHBridge
       Command.new("reboot", "[-n] PEER", "Reboot PEER and wait", 1, 1, group: Group::Peers, notes: "Needs sudo on PEER.",
         flags: [Flag.new('n', "no-wait", nil, "Return once the reboot starts")], args: [Arg::Peer],
         examples: ["sshbridge reboot mainframe && sshbridge login mainframe"]) { |inv| CLI.reboot(inv.args.first, !inv.flag?("no-wait")) },
-      Command.new("run", "[-d [--json]] [PEER] CMD...", "Run a command on PEER", 2, nil, group: Group::Remote, notes: "Flags after CMD belong to CMD.",
+      Command.new("run", "[-d [--label TEXT] [--json]] [PEER] CMD...", "Run a command on PEER", 2, nil, group: Group::Remote, notes: "Flags after CMD belong to CMD.",
         flags: [Flag.new('d', "detach", nil, "Run as a background job"),
+                Flag.new(nil, "label", "TEXT", "Show TEXT for CMD in job lists (with --detach)", Arg::Text),
                 Flag.new(nil, "json", nil, "Print the job as JSON (with --detach)")], args: [Arg::Peer, Arg::Text], passthrough: 1, peer: true,
-        examples: ["sshbridge run df -h", "sshbridge run mainframe -d make -j8"]) { |inv| CLI.run_remote(inv.args.first, inv.args[1..], inv.flag?("detach"), inv.flag?("json")) },
+        examples: ["sshbridge run df -h", "sshbridge run mainframe -d make -j8"]) { |inv| CLI.run_remote(inv.args.first, inv.args[1..], inv.flag?("detach"), inv.flag?("json"), inv.value("label")) },
       Command.new("dock", "[ACTION] [PEER] [ARGS...]", "Shell on PEER in a docked kitty window", 1, nil, group: Group::Remote,
         notes: "The window opens below this one; run, read, interrupt and close drive it.",
         flags: [Flag.new('T', "timeout", "SECONDS", "Seconds run waits for CMD (default: 60)")], args: [Arg::Choice], passthrough: 2, default: "open", peer: true,
@@ -509,10 +510,11 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       Machine.reboot(name, wait)
     end
 
-    def run_remote(name : String, command : Array(String), detach : Bool, json : Bool = false) : Nil
+    def run_remote(name : String, command : Array(String), detach : Bool, json : Bool = false, label : String? = nil) : Nil
       PeerStore.load.fetch(name)
       raise UsageError.new("--json needs --detach", "run") if json && !detach
-      return queue(Job.remote(name, command), false, json) if detach
+      raise UsageError.new("--label needs --detach", "run") if label && !detach
+      return queue(Job.remote(name, command, label), false, json) if detach
       tty = STDIN.tty? && STDOUT.tty? ? "-t" : "-T"
       Process.exec("ssh", SSH.args(tty, "--", name, SSH.command(command)))
     end

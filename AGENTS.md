@@ -169,7 +169,8 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
   Running jobs show `scanning N files` while rsync builds its file list.
 - Submitting work identical to an active job prints
   `job N already running: ...` (or `queued`) instead of a second job.
-- `sshbridge run -d [--json] PEER -- CMD...` — background command; no stdin/TTY. It
+- `sshbridge run -d [--label TEXT] [--json] PEER -- CMD...` — background command; no stdin/TTY.
+  `--label` shows TEXT instead of CMD in job lists and notifications. It
   runs detached on the peer and survives connection drops and daemon restarts.
   Output: `~/.local/state/sshbridge/jobs/N.log`.
 - `sshbridge events [--json]` — follows the daemon until interrupted; do not run

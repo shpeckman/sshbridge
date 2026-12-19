@@ -68,6 +68,27 @@ describe SSHBridge::JobEvent do
   end
 end
 
+describe SSHBridge::Job do
+  it "shows a run's title for its command, on one short line" do
+    job = SSHBridge::Job.remote("pc", %w(bash -c x), "make\n  -j8")
+    job.label.should eq("run pc: make -j8")
+    job.fresh.label.should eq("run pc: make -j8")
+    SSHBridge::Job.from_json(job.to_json).label.should eq("run pc: make -j8")
+    job.same?(SSHBridge::Job.remote("pc", %w(bash -c x))).should be_true
+
+    SSHBridge::Job.remote("pc", %w(true), "x" * 500).title.not_nil!.size.should eq(SSHBridge::Job::TITLE_MAX)
+    SSHBridge::Job.remote("pc", %w(uptime -p), " ").label.should eq("run pc: uptime -p")
+  end
+end
+
+describe "sshbridge run" do
+  it "takes a label before the command" do
+    inv = SSHBridge::CLI.find("run").not_nil!.parse(["-d", "--label=a b", "mainframe", "ls", "--label"]).not_nil!
+    inv.value("label").should eq("a b")
+    inv.args.should eq(%w(mainframe ls --label))
+  end
+end
+
 describe "sshbridge events" do
   it "describes each topic in one line per item" do
     event = {topic: "jobs", data: [SSHBridge::JobEvent.new(job(5, :running))]}

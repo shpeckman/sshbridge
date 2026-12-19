@@ -58,6 +58,9 @@ module SSHBridge
     # Stderr line the runner prints once the remote command has ended.
     EXIT_MARKER = "SSHBRIDGE_EXIT="
 
+    # Longest `title` kept, so tables and notifications stay readable.
+    TITLE_MAX = 120
+
     # Starts the command once (the log is created atomically, so a reattach
     # never starts it twice) in its own session that survives ssh, then
     # follows its log from byte $3 until it ends and reports the exit status.
@@ -95,6 +98,8 @@ module SSHBridge
     getter paths : Array(String)
     getter destination : String
     getter command : Array(String)
+    # What `label` shows instead of a run's command.
+    getter title : String?
     # Whether transfers include files excluded by .gitignore.
     getter all : Bool = false
     # Whether transfers delete destination files the source lacks.
@@ -136,18 +141,21 @@ module SSHBridge
       new(kind, peer, paths, destination, [] of String, all, delete, named)
     end
 
-    def self.remote(peer : String, command : Array(String)) : Job
-      new(Kind::Run, peer, [] of String, "", command)
+    # *title* stands for *command* in `label`, on one line.
+    def self.remote(peer : String, command : Array(String), title : String? = nil) : Job
+      line = title.try(&.split.join(' ').presence)
+      line = "#{line[0, TITLE_MAX - 1]}…" if line && line.size > TITLE_MAX
+      new(Kind::Run, peer, [] of String, "", command, title: line)
     end
 
     def initialize(@kind : Kind, @peer : String, @paths : Array(String), @destination : String,
-                   @command : Array(String), @all : Bool = false, @delete : Bool = false, @named : Bool = false)
+                   @command : Array(String), @all : Bool = false, @delete : Bool = false, @named : Bool = false, @title : String? = nil)
       @trash = "#{TRASH}/#{ShareTree.stamp}" if delete
     end
 
     # Returns a new job doing the same work, without this one's state or history.
     def fresh : Job
-      Job.new(kind, peer, paths, destination, command, all, delete, named)
+      Job.new(kind, peer, paths, destination, command, all, delete, named, title)
     end
 
     def transfer? : Bool
@@ -228,7 +236,7 @@ module SSHBridge
       case kind
       in .send? then "send #{names} → #{peer}:#{destination}"
       in .get?  then "get #{peer}:#{names} → #{destination}"
-      in .run?  then "run #{peer}: #{command.join(' ')}"
+      in .run?  then "run #{peer}: #{title || command.join(' ')}"
       end
     end
 

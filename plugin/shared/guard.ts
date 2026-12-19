@@ -48,6 +48,8 @@ const WRAPPERS = new Set([
   'command', 'exec', 'env', 'sudo', 'time', 'nohup', 'timeout', 'nice', 'setsid', 'xargs', 'builtin',
   'if', 'then', 'else', 'elif', 'while', 'until', 'do', '!', '{',
 ])
+// Flags of `run` and `dock run` whose value is a word of its own.
+const VALUE_FLAGS = new Set(['-T', '--timeout', '--label'])
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash'])
 const ASSIGNMENT = /^\w+=/
 const HEREDOC = /<<-?\s*(['"]?)(\w+)\1([^\n]*)\n(?:[\s\S]*?\n)??[ \t]*\2(?=\n|$)/g
@@ -177,7 +179,7 @@ function remoteCommand(args: readonly string[]): readonly string[] | undefined {
   const skip = args[0] === 'run' ? 1 : args[0] === 'dock' && args.includes('run') ? args.indexOf('run') + 1 : 0
   if (skip === 0) return undefined
   const rest = args.slice(skip)
-  while (rest[0]?.startsWith('-')) rest.splice(0, rest[0] === '-T' || rest[0] === '--timeout' ? 2 : 1)
+  while (rest[0]?.startsWith('-')) rest.splice(0, VALUE_FLAGS.has(rest[0]) ? 2 : 1)
   return rest
 }
 

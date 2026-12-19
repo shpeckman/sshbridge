@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.9.0] - 2026-12-19
+
+### Added
+
+- run: label background jobs
+
 ## [0.8.0] - 2026-12-19
 
 ### Breaking

@@ -51,7 +51,7 @@ manages their SSH keys and connections. Peer names are lowercase hostnames.
   (`ls` → `eza`). One CMD argument is a shell command line; several arguments
   are quoted, so `sshbridge run PEER bash -c 'a && b'` passes bash syntax
   intact. Prefer `command ls`.
-- `sshbridge run -d [--json] PEER CMD...` — background job for long commands; it keeps
+- `sshbridge run -d [--label TEXT] [--json] PEER CMD...` — background job for long commands; it keeps
   running on the peer through connection drops; output in
   `~/.local/state/sshbridge/jobs/N.log` on this machine.
 
