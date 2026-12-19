@@ -64,6 +64,22 @@ module SSHBridge
       raise Error.new(Service.daemon_down(ex.message))
     end
 
+    # Yields each line of the daemon's event stream; raises when it ends.
+    def events(& : String ->) : NoReturn
+      UNIXSocket.open(Paths.control_socket.to_s) do |socket|
+        socket.puts({cmd: "events"}.to_json)
+        while line = socket.gets
+          if error = JSON.parse(line).as_h?.try(&.["daemon_error"]?)
+            raise Error.new("daemon: #{error}")
+          end
+          yield line
+        end
+      end
+      raise Error.new("daemon closed the connection")
+    rescue ex : Socket::ConnectError
+      raise Error.new(Service.daemon_down(ex.message))
+    end
+
     # Returns whether the daemon accepts connections on its control socket.
     def ping : Bool
       UNIXSocket.open(Paths.control_socket.to_s) { |socket| socket.puts({cmd: "status"}.to_json); socket.gets }
@@ -101,7 +117,8 @@ module SSHBridge
     class Server
       @server : UNIXServer
 
-      def initialize(@path : Path, &@handler : String, JSON::Any -> String)
+      # *events* serves clients that ask for the event stream.
+      def initialize(@path : Path, @events : Events, &@handler : String, JSON::Any -> String)
         claim
         @server = UNIXServer.new(@path.to_s)
         File.chmod(@path, 0o600)
@@ -131,7 +148,9 @@ module SSHBridge
         line = client.gets('\n', LIMIT, chomp: true)
         return unless line
         request = JSON.parse(line)
-        client.puts @handler.call(request["cmd"].as_s, request)
+        command = request["cmd"].as_s
+        return @events.serve(client) if command == "events"
+        client.puts @handler.call(command, request)
       rescue ex
         client.puts({daemon_error: ex.message}.to_json) rescue nil
       ensure

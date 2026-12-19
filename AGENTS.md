@@ -48,17 +48,32 @@ shares one machine's keyboard, mouse and touchpad with its peers (input sharing)
 ## Agent plugin
 
 `plugin/` is a Claude Code plugin and a pi package (`plugin/package.json`).
-Claude Code: skill `sshbridge` (`plugin/skills/sshbridge/SKILL.md`), skill
-`peers` (`/sshbridge:peers`, status and jobs injected), subagent
-`sshbridge:peer` (`plugin/agents/peer.md`, works on one peer through
-`sshbridge run`), a SessionStart hook running `sshbridge context` and a
-PreToolUse Bash hook (`plugin/hooks/guard.py`, python3) that allows read-only
-sshbridge commands, denies `pair`/`enable`/`disable`/`connect`/`config edit`
-and internal commands, and asks for `reboot`/`login`/`update`/`input
-switch`/`--delete`. pi: extension `plugin/pi/sshbridge.ts` (context in the
+Claude Code (2.1.352+, `engines` in plugin.json): a mod, `plugin/claude/hooks/`
+(`register.tsx` wires it, `bridge.ts` holds state and job tracking, `tools.ts`
+the tools), skill `sshbridge` (`plugin/skills/sshbridge/SKILL.md`), skill `peers`
+(`/sshbridge:peers`; the mod answers it without a turn) and subagent
+`sshbridge:peer` (`plugin/agents/peer.md`). The mod:
+- adds `sshbridge context` to the system prompt (section `sshbridge:peers`);
+  later changes arrive as context beside the next prompt;
+- registers `mcp__sshbridge__run` (`peer`, `command` for bash, `directory`,
+  `timeout` ≤ 600 s, `background`) and `mcp__sshbridge__copy` (`sources`,
+  `destination`, `all`, `delete`, `dry_run`, `background`) once a peer is paired;
+- follows `sshbridge events --json` in interactive sessions for the footer, the
+  `/bridge` pane and toasts, and submits a prompt when a job the session
+  started (by tool or in Bash) ends, unless Bash watched it to its end;
+- guards sshbridge commands in Bash, Monitor and `run` at `tool.check`.
+
+`plugin/shared/guard.ts` holds the guard's rules for the mod and pi: a new rule
+is one entry in `RULES`. It judges commands a shell would run, so quoted text
+does not count. Atoms must be read in the file that makes them, and functions
+taking `$` across files must be declarations, or the mod does not load.
+Check with `claude plugin validate plugin` and `claude plugin test plugin`; try
+it with `claude --plugin-dir plugin`.
+
+pi: extension `plugin/pi/sshbridge.ts` (context in the
 system prompt section `sshbridge`, footer status, tools `sshbridge_run` and
 `sshbridge_copy`, `/peer NAME|local` and `--peer NAME` remote mode overriding
-read/write/edit/bash/ls/find/grep and `!` commands, `/peers`, the same guard
+read/write/edit/bash/ls/find/grep and `!` commands, `/peers`, the shared guard
 on bash) plus the `sshbridge` skill. `sshbridge context` prints one line per paired peer
 (`- NAME: USER@ADDRESS, ROUTE`, plus `, runs sshbridge X (this machine Y)` when
 the peer's LAN beacon reports another version) or nothing, and
@@ -157,6 +172,14 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
 - `sshbridge run -d [--json] PEER -- CMD...` — background command; no stdin/TTY. It
   runs detached on the peer and survives connection drops and daemon restarts.
   Output: `~/.local/state/sshbridge/jobs/N.log`.
+- `sshbridge events [--json]` — follows the daemon until interrupted; do not run
+  it in the foreground. JSON lines `{"topic":T,"data":D}`: every topic first,
+  then a topic again whenever it changed. `peers` (paired: `name`, `address`,
+  `route` absent while offline, `error`, `version`), `jobs` (active or ended in
+  the last 5 minutes: `id`, `kind`, `peer`, `state`, `label`, `percent`,
+  `exit_code`, `outcome` once ended, `log`), `shares` (as `share --json`),
+  `input` (as `input --json`, or null when off). Exits 1 when the daemon stops.
+  A new topic is one entry in `Daemon#events`.
 - `sshbridge jobs [--json]`, `sshbridge watch [N]` (exit 0 done, the
   failure's exit code or 1), `sshbridge cancel [N]`. Without N, `watch`
   picks the newest active job, else the newest job; `cancel` needs N without
@@ -258,7 +281,7 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
   days). Shares may not overlap. Out of inotify watches: daemon log says
   `raise fs.inotify.max_user_watches`.
 - `sshbridge relay`, `sshbridge context`, `sshbridge input-sink`, `sshbridge __share`, `sshbridge __input`, `sshbridge __update`, `sshbridge __install`, `sshbridge __plugins`, `sshbridge __wallet` and `sshbridge __complete` are
-  internal (peers, the agent plugin's SessionStart hook and shell completion
+  internal (peers, the agent plugin and shell completion
   call them); do not invoke them.
 - A peer named like a command (`status`, `logs`, ...) cannot use the
   `sshbridge PEER` shortcut; use `sshbridge connect PEER`.

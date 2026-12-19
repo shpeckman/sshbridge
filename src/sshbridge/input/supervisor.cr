@@ -27,19 +27,27 @@ module SSHBridge::Input
     end
 
     # Answers the control *command* `status` or `switch` (to *target*, or the
-    # next one in the cycle) as JSON, like `Router#request`.
-    def request(command : String, target : String? = nil) : String
+    # next one in the cycle) as JSON, like `Router#request`; an error when the
+    # worker does not answer within *timeout*.
+    def request(command : String, target : String? = nil, timeout limit : Time::Span? = nil) : String
       input = @input || return unavailable
       id = @next_id += 1
       reply = Channel(String).new(1)
       @replies[id] = reply
       begin
-        input.print "#{ {id: id, command: command, target: target}.to_json }\n"
+        input.print "#{{id: id, command: command, target: target}.to_json}\n"
       rescue IO::Error
         @replies.delete(id)
         return unavailable
       end
-      reply.receive
+      return reply.receive unless limit
+      select
+      when text = reply.receive
+        text
+      when timeout(limit)
+        @replies.delete(id)
+        unavailable
+      end
     end
 
     # Ends the worker's stdin; it then releases the devices and exits.

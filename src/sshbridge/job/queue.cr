@@ -29,6 +29,12 @@ module SSHBridge
       @jobs
     end
 
+    # Returns the active jobs and those that ended within *span*.
+    def recent(span : Time::Span) : Array(Job)
+      since = Time.utc - span
+      @jobs.select { |job| job.state.active? || job.finished_at.try(&.>= since) }
+    end
+
     # Queues *job* and returns it with `true`, or returns the active job that
     # already does the same work with `false`.
     def submit(job : Job) : {Job, Bool}

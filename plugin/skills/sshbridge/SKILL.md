@@ -18,11 +18,12 @@ manages their SSH keys and connections. Peer names are lowercase hostnames.
   that breaks once another machine is paired.
 - Never run `sshbridge pair`, `enable`, `disable`, `connect`, `config edit` or
   bare `sshbridge PEER`: they need a human at the terminal.
-- Ask before `sshbridge reboot PEER`, `sshbridge login PEER` (restarts PEER's
+- Ask before `sshbridge unpair PEER`, `share remove`, `restart --force`,
+  `sshbridge reboot PEER`, `sshbridge login PEER` (restarts PEER's
   display manager) and `sshbridge update` (sudo password dialog; updates
   this machine only).
 - Never invoke `sshbridge relay`, `context`, `input-sink`, `__share`,
-  `__input`, `__update`, `__plugins`, `__wallet` or `__complete`: peers and hooks call them.
+  `__input`, `__update`, `__install`, `__plugins`, `__wallet` or `__complete`: peers and hooks call them.
 
 ## Look
 
@@ -40,6 +41,10 @@ manages their SSH keys and connections. Peer names are lowercase hostnames.
 
 ## Run
 
+- With the tools `mcp__sshbridge__run` and `mcp__sshbridge__copy` (Claude Code),
+  use them instead of the commands below: `run` takes bash whatever the peer's
+  login shell is. Set `background` for long work; you are told when the job
+  ends, so do not poll or `watch`.
 - `sshbridge run PEER CMD...` — exit status is the remote command's (255 =
   ssh failure). Options after CMD belong to CMD; `--` is optional.
 - The remote login shell runs CMD and may be fish with aliased commands
