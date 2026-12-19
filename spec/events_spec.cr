@@ -71,7 +71,7 @@ end
 describe "sshbridge events" do
   it "describes each topic in one line per item" do
     event = {topic: "jobs", data: [SSHBridge::JobEvent.new(job(5, :running))]}
-    SSHBridge::CLI.event_lines(JSON.parse(event.to_json)).should eq({"job 5" => "job 5 running: run mainframe: make -j8"})
+    SSHBridge::CLI.event_lines(JSON.parse(event.to_json)).should eq({"job 5" => "job 5: running, run mainframe: make -j8"})
     input = JSON.parse(%({"topic":"input","data":{"active":"mainframe"}}))
     SSHBridge::CLI.event_lines(input).values.should eq(["input: mainframe"])
     SSHBridge::CLI.event_lines(JSON.parse(%({"topic":"input","data":null}))).should be_empty

@@ -24,15 +24,17 @@ type Answer = { exitCode?: number; stdout?: string; stderr?: string }
 function engine(on: On, answers: Record<string, Answer> = {}) {
   const ran: string[][] = []
   const toasts: string[] = []
-  const prompts: { text: string; wait?: boolean }[] = []
+  const prompts: { text: string }[] = []
   const tools: string[] = []
   const queue: string[] = []
+  const session = { state: 'idle', isNameTaken: false }
   const clock = mock.clock(on)
 
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.info', () => ({ value: { state: { status: session.state } } as never }))
   on('ui.log', () => ({ value: undefined }))
   on('env.get', () => ({ value: '/home/me' }))
-  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('command.register', (_, e) => (session.isNameTaken ? { deny: 'it is taken' } : { value: { command: e.name } }))
   on('tool.register', (_, e) => {
     tools.push(e.name)
     return { value: { tool: `mcp__sshbridge__${e.name}` } }
@@ -44,7 +46,7 @@ function engine(on: On, answers: Record<string, Answer> = {}) {
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'core', scope: 'shared' }] }))
   on('prompt.submit', (_, e) => {
-    prompts.push({ text: e.text, wait: e.wait })
+    prompts.push({ text: e.text })
     return { text: e.text, context: e.context }
   })
   on('process.run', (_, e) => {
@@ -67,6 +69,7 @@ function engine(on: On, answers: Record<string, Answer> = {}) {
     prompts,
     tools,
     answers,
+    session,
     async until(isDone: () => boolean | Promise<boolean>) {
       for (let i = 0; i < 100; i++) {
         if (await isDone()) return
@@ -91,6 +94,13 @@ test('the peers join the system prompt and both tools are offered', async ($, on
   expect(sections.find(one => one.id === 'sshbridge:peers')?.text).toMatch(
     /mainframe: me@10\.0\.0\.2, lan[\s\S]*mcp__sshbridge__run/,
   )
+})
+
+test('a taken /bridge leaves the rest working', async ($, on) => {
+  const { tools, session } = engine(on)
+  session.isNameTaken = true
+  await $.session.start(START)
+  expect(tools).toEqual(['run', 'copy'])
 })
 
 test('without peers nothing is added', async ($, on) => {
@@ -156,7 +166,8 @@ test('a background run wakes Claude once when it ends', STREAMING, async ($, on)
 })
 
 test('a job started in Bash is reported, one Bash watched to its end is not', STREAMING, async ($, on) => {
-  const { send, prompts, toasts, until } = engine(on)
+  const { send, prompts, toasts, session, until } = engine(on)
+  session.state = 'busy'
   on('tool.call', { tool: 'Bash' }, (_, e) => {
     const isWatch = String((e as { command?: unknown }).command).includes('watch')
     return { result: { stdout: isWatch ? 'done  exit 0 in 1s' : 'job 7 queued: run mainframe: make' } }
@@ -165,6 +176,7 @@ test('a job started in Bash is reported, one Bash watched to its end is not', ST
   await $.tool.call({ tool: 'Bash', command: 'sshbridge run -d mainframe make' })
   await $.tool.call({ tool: 'Bash', command: 'sshbridge watch 7' })
   send('jobs', [{ ...JOB, state: 'done' }])
+  send('shares', [{ ...SHARE, peers: [{ peer: 'mainframe', state: 'synced', conflicts: [] }] }])
   send('shares', [SHARE])
   await until(() => toasts.length > 0)
   expect(prompts).toEqual([])

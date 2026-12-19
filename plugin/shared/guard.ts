@@ -197,6 +197,10 @@ function judge(command: readonly string[], peers: readonly string[]): Verdict | 
     const flag = words.findIndex(word => /^-\w*c$/.test(word))
     return flag > 0 ? judgeLine(words[flag + 1] ?? '', peers) : undefined
   }
+  if (name === 'ssh') {
+    const start = words.findIndex((word, i) => i > 1 && /(^|[\s/])sshbridge(\s|$)/.test(word))
+    return start < 0 ? undefined : judgeRemote(words.slice(start), peers)
+  }
   if (name === 'eval') return judgeLine(words.slice(1).join(' '), peers)
   if (name !== 'sshbridge') return undefined
 

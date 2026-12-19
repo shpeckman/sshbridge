@@ -646,7 +646,7 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       when "jobs"
         Array(JobEvent).from_json(data.to_json).each do |job|
           detail = job.outcome || job.percent.try { |percent| "#{percent}%" }
-          lines["job #{job.id}"] = "job #{job.id} #{job.state.to_s.downcase}: #{job.label}#{detail.presence.try { |text| " (#{text})" }}"
+          lines["job #{job.id}"] = "job #{job.id}: #{job.state.to_s.downcase}, #{job.label}#{detail.presence.try { |text| " (#{text})" }}"
         end
       when "shares"
         Array(ShareStatus).from_json(data.to_json).each do |share|

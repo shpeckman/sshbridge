@@ -79,8 +79,11 @@ export const register: Register = on => {
     if (await loadRoster($)) {
       await offerTools($)
       if (isInteractive) {
-        await $.command.register({ name: PANE_COMMAND, description: 'Show sshbridge peers, jobs and shares in a pane' })
         follow($, () => offerTools($))
+        // Refused when a command of that name exists; the rest works without it.
+        await $.command
+          .register({ name: PANE_COMMAND, description: 'Show sshbridge peers, jobs and shares in a pane' })
+          .catch(error => $.ui.log(`/${PANE_COMMAND}: ${String(error)}`, { to: 'debug' }))
       }
     }
     return next(e)

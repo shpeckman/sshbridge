@@ -19,6 +19,8 @@ const DENY = [
   'echo "$(sshbridge pair x)"',
   'sshbridge run mainframe sshbridge disable',
   "sshbridge run mainframe 'cd /; sshbridge disable'",
+  'ssh -T mainframe sshbridge disable',
+  "ssh mainframe 'cd /; sshbridge disable'",
   'sshbridge reboot mainframe; sshbridge pair x',
 ]
 const ASK = [
