@@ -25,5 +25,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS dist/install.sh \
-            --title "sshbridge ${GITHUB_REF_NAME#v}" --generate-notes
+          files=(dist/*.tar.gz dist/SHA256SUMS dist/install.sh)
+          # The release exists already when it was published with the tag, or on a rerun.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+              --title "sshbridge ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
