@@ -99,6 +99,16 @@ async function startJob($: EngineInterface, args: readonly string[], isInteracti
   return answer(`${started} You will be told when it ends; do not poll.`)
 }
 
+// Starts a background run listed by its own command rather than the wrapper's.
+async function startRun($: EngineInterface, input: RunInput, remote: readonly string[], isInteractive: boolean): Promise<Answer> {
+  const label = input.directory ? `cd ${input.directory} && ${input.command}` : input.command
+  const started = await startJob($, ['run', '-d', '--json', `--label=${label}`, ...remote], isInteractive)
+  // sshbridge before 0.9 knows no --label and started nothing.
+  return 'deny' in started && started.deny.includes("unknown option '--label")
+    ? startJob($, ['run', '-d', '--json', ...remote], isInteractive)
+    : started
+}
+
 function isTimeout(error: unknown): boolean {
   return /time(d)? ?out|still running/i.test(String(error))
 }
@@ -108,7 +118,7 @@ export async function run($: EngineInterface, input: RunInput, isInteractive: bo
   const peers = peerNames()
   if (!peers.includes(input.peer)) return { deny: `'${input.peer}' is not a paired peer; paired: ${peers.join(', ') || 'none'}` }
   const remote = [input.peer, 'bash', '-c', SCRIPT, 'sshbridge', input.directory ?? '~', input.command]
-  if (input.background) return startJob($, ['run', '-d', '--json', ...remote], isInteractive)
+  if (input.background) return startRun($, input, remote, isInteractive)
 
   const seconds = Math.min(Math.max(input.timeout ?? DEFAULT_TIMEOUT_S, 1), MAX_TIMEOUT_S)
   try {
