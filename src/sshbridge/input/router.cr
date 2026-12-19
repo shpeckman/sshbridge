@@ -439,7 +439,7 @@ module SSHBridge::Input
       paths.each do |path|
         next if @ignored.includes?(path) || open.includes?(path)
         evdev = (Evdev.new(path) rescue nil) || next
-        if !evdev.capture?(@config.devices)
+        if !evdev.capture?(@config)
           evdev.close
           @ignored << path
         elsif (evdev.kind.keyboard? || evdev.kind.touchpad?) && evdev.keys_down?

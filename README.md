@@ -496,6 +496,7 @@ input:
   hotkey: ctrl+alt+space   # modifiers (ctrl, alt, shift, super) + one key
   targets: [mainframe]     # peers in the cycle, default: every paired peer
   devices: [Touchpad]      # name substrings, default: every keyboard, mouse and touchpad
+  ignore: [poltergeist]    # name substrings that are never shared (this is the default)
   scale: {mainframe: 1.5}  # pointer speed factor per peer, > 0
 ```
 
@@ -506,6 +507,11 @@ insert, delete, home, end, pageup, pagedown, up, down, left, right. `scale`
 defaults to the peer's screen width divided by this machine's (logical
 pixels, all monitors side by side). Devices plugged in later are picked up
 within 2 s; touchscreens and tablets are never captured.
+
+Devices that match `ignore` always act on this machine. By default those are
+the virtual ones of [poltergeist](https://github.com/asekii-org/poltergeist),
+with which an agent drives this desktop: while your input is on a peer, it
+works here without your keyboard and mouse in the way.
 
 A switch waits until every key, button and finger is up (at most 1 s, then
 held keys are released on the side losing input). While a peer has input,

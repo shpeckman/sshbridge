@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.7.0] - 2026-12-19
+
+### Added
+
+- input: keep poltergeist's virtual devices on this machine
+
 ## [0.6.2] - 2026-12-16
 
 ### Fixed

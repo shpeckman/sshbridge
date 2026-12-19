@@ -27,13 +27,12 @@ module SSHBridge::Input
     end
 
     # Whether sshbridge captures this device: a keyboard, pointer or touchpad
-    # whose name contains one of *names* (any when empty) and that is not one
-    # of sshbridge's own virtual devices.
-    def capture?(names : Array(String)) : Bool
+    # that *config* shares and that is not one of sshbridge's own virtual
+    # devices.
+    def capture?(config : Config) : Bool
       return false unless @caps.kind
       return false if phys.starts_with?(PHYS)
-      name = @caps.name.downcase
-      names.empty? || names.any? { |part| name.includes?(part.downcase) }
+      config.shares?(@caps.name)
     end
 
     def kind : Caps::Kind
