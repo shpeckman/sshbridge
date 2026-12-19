@@ -5,6 +5,9 @@ module SSHBridge
   private class Daemon
     private record Sighting, address : String, at : Time, version : String?
 
+    # How long the event stream waits for the input worker's status.
+    INPUT_TIMEOUT = 2.seconds
+
     @seen = {} of String => Sighting
     @links = {} of String => Link
     @started_at = Time.utc
@@ -21,7 +24,7 @@ module SSHBridge
     def run : Nil
       ::Log.setup(:info, ::Log::IOBackend.new(STDERR))
       Dir.mkdir_p(Paths.runtime_dir, 0o700)
-      server = Control::Server.new(Paths.control_socket) { |command, request| handle(command, request) }
+      server = Control::Server.new(Paths.control_socket, events) { |command, request| handle(command, request) }
       beacon = Beacon.new(Random::Secure.hex(8), @config.name, Paths.username, @config.ssh_port, VERSION)
       discovery = Discovery.new(@config, beacon) { |seen, address| sighted(seen, address) }
       reroute
@@ -38,6 +41,16 @@ module SSHBridge
       {Signal::TERM, Signal::INT}.each(&.trap { shutdown(server, discovery) })
       Log.info { "#{@config.name}: up, #{@store.peers.size} paired peer(s)" }
       server.run
+    end
+
+    # What `sshbridge events` reports; a new topic is one entry here.
+    private def events : Events
+      Events.new({
+        "peers"  => -> { peers.select(&.paired).map { |peer| PeerEvent.new(peer) }.to_json },
+        "jobs"   => -> { @queue.recent(Events::RECENT).map { |job| JobEvent.new(job) }.to_json },
+        "shares" => -> { @shares.list.to_json },
+        "input"  => -> { @input.try(&.request("status", timeout: INPUT_TIMEOUT)) || "null" },
+      })
     end
 
     private def handle(command : String, request : JSON::Any) : String
@@ -216,8 +229,12 @@ module SSHBridge
     end
 
     private def status : Status
+      Status.new(@config.name, VERSION, @started_at, Service.sshd_state, peers, @queue.list.select(&.state.active?))
+    end
+
+    private def peers : Array(PeerStatus)
       names = (@store.peers.keys | @seen.keys).sort
-      peers = names.map do |name|
+      names.map do |name|
         peer, seen, link = @store[name]?, @seen[name]?, @links[name]?
         PeerStatus.new(
           name: name,
@@ -234,7 +251,6 @@ module SSHBridge
           version: seen.try(&.version),
         )
       end
-      Status.new(@config.name, VERSION, @started_at, Service.sshd_state, peers, @queue.list.select(&.state.active?))
     end
 
     # "lan" or "tailnet" for a peer reachable now, nil otherwise.

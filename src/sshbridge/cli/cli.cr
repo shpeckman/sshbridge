@@ -112,6 +112,10 @@ module SSHBridge
       Command.new("cancel", "[ID]", "Cancel a job", 0, 1, group: Group::Jobs,
         notes: "Without ID, on a terminal: the newest active job.",
         args: [Arg::Job]) { |inv| CLI.cancel(inv.args.first?) },
+      Command.new("events", "[--json]", "Follow peers, jobs, shares and input", group: Group::Jobs,
+        notes: "Prints the current state, then each topic again whenever it changes, until interrupted.\nWith --json, one object per line: {\"topic\": \"peers|jobs|shares|input\", \"data\": ...}.",
+        flags: [JSON_],
+        examples: ["sshbridge events", "sshbridge events --json | jq 'select(.topic == \"jobs\").data'"]) { |inv| CLI.events(inv.flag?("json")) },
       Command.new("input", "[ACTION] [--json] [PEER|local]", "Show or switch input target", 0, 2, group: Group::Input,
         flags: [JSON_], args: [Arg::Choice], default: "status",
         actions: [Action.new("status", "[--json]", [Arg::None]), Action.new("switch", "[--json] [PEER|local]", [Arg::Machine, Arg::None])],
@@ -613,6 +617,50 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       print Format.table(%w(ID STATE JOB PROGRESS), jobs.map { |job| [job.id.to_s, job.state.to_s.downcase, job.label, job.detail(now)] }, color: Format.color?)
     end
 
+    # Follows the daemon's events; without *json*, prints one line per peer,
+    # job, share and input target that changed.
+    def events(json : Bool) : NoReturn
+      shown = {} of String => String
+      Control.events do |line|
+        if json
+          puts line
+        else
+          event_lines(JSON.parse(line)).each do |key, text|
+            puts text unless shown[key]? == text
+            shown[key] = text
+          end
+        end
+        STDOUT.flush
+      end
+    end
+
+    # The lines describing *event*, by what each is about.
+    def event_lines(event : JSON::Any) : Hash(String, String)
+      topic, data = event["topic"].as_s, event["data"]
+      lines = {} of String => String
+      case topic
+      when "peers"
+        Array(PeerEvent).from_json(data.to_json).each do |peer|
+          lines["peer #{peer.name}"] = "peer #{peer.name}: #{peer.route || "offline"}#{peer.error.try { |error| " (#{error})" }}"
+        end
+      when "jobs"
+        Array(JobEvent).from_json(data.to_json).each do |job|
+          detail = job.outcome || job.percent.try { |percent| "#{percent}%" }
+          lines["job #{job.id}"] = "job #{job.id} #{job.state.to_s.downcase}: #{job.label}#{detail.presence.try { |text| " (#{text})" }}"
+        end
+      when "shares"
+        Array(ShareStatus).from_json(data.to_json).each do |share|
+          share.peers.each do |link|
+            key = "share #{share.name} with #{link.peer}"
+            lines[key] = "#{key}: #{link.state}#{link.error.try { |error| " (#{error})" }}"
+          end
+        end
+      when "input"
+        data.as_h?.try(&.["active"]?).try { |active| lines["input"] = "input: #{active.as_s}" }
+      end
+      lines
+    end
+
     def watch(id : String?) : NoReturn
       job = id ? fetch_job(job_id(id)) : latest_job(active_only: false)
       puts "job #{job.id}: #{job.label}"
@@ -803,9 +851,9 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       raise Error.new("#{active} job(s) still active (see: sshbridge jobs); wait, cancel them or pass --force") if active > 0
     end
 
-    # Prints one line per paired peer for an agent's SessionStart hook, with
+    # Prints one line per paired peer for a coding agent's prompt, with
     # the peer's sshbridge version when it differs, plus a line when a newer
-    # release exists; prints nothing otherwise so the hook adds no noise.
+    # release exists; prints nothing otherwise so it adds no noise.
     def context : Nil
       text = context_text
       puts text unless text.empty?
