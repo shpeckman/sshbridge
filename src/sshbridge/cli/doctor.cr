@@ -49,6 +49,7 @@ module SSHBridge
       yield firewall(config) if config
       yield tailnet
       yield kitty if ENV["KITTY_WINDOW_ID"]?
+      gum.try { |check| yield check }
       yield clipboard if config.try(&.clipboard)
       config.try(&.input).try { |input| yield self.input(input) }
       peers.each { |check| yield check }
@@ -121,6 +122,13 @@ module SSHBridge
         return Check.new(:warn, "input", "#{tool} is running and grabs the same devices", "stop #{tool}")
       end
       Check.new(:ok, "input", "hotkey #{config.hotkey}")
+    end
+
+    # Optional, so only reported when installed.
+    private def gum : Check?
+      path = Prompt.executable || return
+      return Check.new(:ok, "gum", "#{path}; off (#{Prompt::SWITCH}=0)") if ENV[Prompt::SWITCH]? == "0"
+      Check.new(:ok, "gum", "#{path}; prompts use it on a terminal")
     end
 
     private def kitty : Check

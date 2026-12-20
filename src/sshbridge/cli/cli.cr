@@ -718,21 +718,19 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       Files.write(path, Config.load.to_yaml.lchop("---\n")) unless File.exists?(path)
       editor = ENV["VISUAL"]?.presence || ENV["EDITOR"]?.presence || "vi"
       loop do
-        status = Process.run("#{editor} \"$1\"", ["sshbridge-config", path.to_s], shell: true, input: :inherit, output: :inherit, error: :inherit)
+        status = Process.run("#{editor} \"${@}\"", [path.to_s], shell: true, input: :inherit, output: :inherit, error: :inherit)
         raise Error.new("#{editor} exited with status #{status.exit_code}") unless status.success?
         begin
           Config.load
           break
         rescue ex : Error
           STDERR.puts "sshbridge: #{ex.message}"
-          print "Edit again? [Y/n] "
-          raise Error.new("#{path} left invalid; the daemon keeps its old settings until fixed") if STDIN.gets.try(&.strip.downcase).in?("n", "no")
+          raise Error.new("#{path} left invalid; the daemon keeps its old settings until fixed") unless Prompt.confirm("Edit again?", default: true)
         end
       end
       puts "#{path}: ok"
       return unless Service.installed? && Control.ping
-      print "Restart the daemon to apply? [Y/n] "
-      Service.restart unless STDIN.gets.try(&.strip.downcase).in?("n", "no")
+      Service.restart if Prompt.confirm("Restart the daemon to apply?", default: true)
     end
 
     private def check_config(context : String) : Nil
@@ -912,8 +910,7 @@ Conflict copies (keep one, delete the other):", conflicts.map { |path| "  #{path
       puts "  ┌#{bar}┐"
       puts "  │   #{Format.bold(code, color)}   │"
       puts "  └#{bar}┘"
-      print "Same code on #{name}? [y/N] "
-      STDIN.gets.try(&.strip.downcase).in?("y", "yes")
+      Prompt.confirm("Same code on #{name}?", default: false)
     end
 
     private def reload : Nil

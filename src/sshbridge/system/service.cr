@@ -181,9 +181,7 @@ module SSHBridge
         puts "No terminal and no password dialog helper (install ksshaskpass); run this in a terminal"
         return false
       end
-      print "Run them with sudo? [y/N] "
-      STDOUT.flush
-      STDIN.gets.try(&.strip.downcase).in?("y", "yes")
+      Prompt.confirm("Run them with sudo?", default: false)
     end
 
     private def unit_step : Step

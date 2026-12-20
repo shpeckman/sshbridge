@@ -212,6 +212,11 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
 
 ## Interactive only
 
+- With `gum` on PATH and a terminal on stdin and stdout, prompts use gum
+  (`SSHBRIDGE_GUM=0` keeps plain text prompts); Ctrl-C in one exits 130.
+  On a terminal, a command missing PEER with several peers paired and no
+  `peer:` lets the user pick one; without a terminal it still fails with
+  `which peer? ...`.
 - `sshbridge enable` / `disable` ask before running sudo commands (y/N on a
   terminal, the sudo password dialog without one).
 - `sshbridge pair [PEER|IP]` needs the daemon running and a human on both machines to compare a
