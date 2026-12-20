@@ -19,6 +19,11 @@ touchpad with its peers (see Input sharing).
 - For input sharing: Linux on both machines, read access to
   `/dev/input/event*` and write access to `/dev/uinput` (`sshbridge enable`
   sets both up)
+- Optional: [gum](https://github.com/charmbracelet/gum) for nicer terminal
+  prompts (sudo and pairing confirmations, `config edit`, the peer password
+  of `login`/`reboot`, and picking a peer when several are paired and none
+  is named). Without a terminal, or with `SSHBRIDGE_GUM=0`, sshbridge uses
+  plain text prompts
 
 ## Install
 
@@ -149,7 +154,7 @@ A first word that names a paired peer is always taken as PEER; write
 | `sshbridge watch [ID]` | Follows a job (default: the newest active one, else the newest): progress for transfers, live output for `run -d`; exits with the job's outcome. Ctrl-C stops watching, not the job |
 | `sshbridge cancel [ID]` | Stops a queued or running job (default on a terminal: the newest active one; without a terminal ID is required) |
 | `sshbridge logs [-f] [-n LINES]` | The service log (journalctl); `-f` follows it |
-| `sshbridge doctor` | Checks config, key, `~/.ssh/config` include, service, daemon, sshd, firewall, Tailscale, wl-clipboard (when the clipboard relay is on) and an ssh login to every peer; prints `ok`/`warn`/`FAIL` per check with the fixing command. Exits 1 when a check fails |
+| `sshbridge doctor` | Checks config, key, `~/.ssh/config` include, service, daemon, sshd, firewall, Tailscale, gum (when installed), wl-clipboard (when the clipboard relay is on) and an ssh login to every peer; prints `ok`/`warn`/`FAIL` per check with the fixing command. Exits 1 when a check fails |
 | `sshbridge config [show\|check\|edit\|path]` | `show` (default) prints the effective config, `check` validates it, `edit` opens `$VISUAL`/`$EDITOR`, re-opens it while invalid and offers a restart, `path` prints its location |
 | `sshbridge completion bash\|zsh\|fish` | Prints the shell completion script (see Shell completion) |
 | `sshbridge help [COMMAND]` | Lists commands grouped by topic (Setup, Peers, Remote, Files, Jobs, Input), or COMMAND's usage per action, options and examples; same as `COMMAND --help`. On a color terminal the first line shows status icons: ● per paired peer (green LAN, cyan Tailscale), ○ offline, ⇅N active jobs, ↑ update available, ✗ daemon down |

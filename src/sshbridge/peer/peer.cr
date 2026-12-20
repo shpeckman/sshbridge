@@ -59,11 +59,13 @@ module SSHBridge
     end
 
     # Returns the peer a command acts on when none is named: the only paired
-    # peer, else *configured* (`peer:` in config.yml).
+    # peer, else *configured* (`peer:` in config.yml), else the one the user
+    # picks when gum can ask.
     def default(configured : String? = Config.load.peer) : String
       return fetch(configured).name if configured
       return @peers.first_key if @peers.size == 1
       raise Error.new("no paired peers; pair first: sshbridge pair") if @peers.empty?
+      Prompt.choose("Which peer?", @peers.keys.sort).try { |name| return name }
       raise Error.new("which peer? #{names_list} (name one, or set 'peer:' in #{Paths.config_file})")
     end
 

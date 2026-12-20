@@ -664,3 +664,22 @@ describe SSHBridge::Ignored do
     FileUtils.rm_rf(root.to_s) if root
   end
 end
+
+describe SSHBridge::Prompt do
+  it "reads typed answers, falling back to the default" do
+    SSHBridge::Prompt.answer?("y\n", false).should be_true
+    SSHBridge::Prompt.answer?(" YES ", false).should be_true
+    SSHBridge::Prompt.answer?("n", true).should be_false
+    SSHBridge::Prompt.answer?("No", true).should be_false
+    SSHBridge::Prompt.answer?("", false).should be_false
+    SSHBridge::Prompt.answer?("", true).should be_true
+    SSHBridge::Prompt.answer?("maybe", false).should be_false
+    SSHBridge::Prompt.answer?(nil, true).should be_true
+    SSHBridge::Prompt.answer?(nil, false).should be_false
+  end
+
+  it "keeps plain prompts without a terminal" do
+    SSHBridge::Prompt.gum?.should be_false
+    SSHBridge::Prompt.choose("Which peer?", %w(a b)).should be_nil
+  end
+end

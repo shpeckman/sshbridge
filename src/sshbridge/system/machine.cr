@@ -212,10 +212,6 @@ module SSHBridge
       }.to_h
     end
 
-    private def terminal? : Bool
-      STDIN.tty? && STDOUT.tty?
-    end
-
     private def wallet_salt(peer : String) : Bytes?
       output = IO::Memory.new
       status = Process.run("ssh", SSH.args("-T", "--", peer, "base64 -w0 #{WALLET_SALT}"), output: output, error: :close)
@@ -225,26 +221,23 @@ module SSHBridge
     # Reads the password on the terminal, or in a dialog without one; nil
     # when neither is available.
     private def ask_password(peer : String, purpose = "sudo and KWallet") : String?
-      unless terminal?
+      unless Prompt.terminal?
         return Askpass.ask("sshbridge: password on #{peer} (#{purpose})").try { |password| password.presence || raise Error.new("no password given") }
       end
-      STDERR.print "password on #{peer} (#{purpose}): "
-      password = STDIN.noecho(&.gets)
-      STDERR.puts
-      password.presence || raise Error.new("no password given")
+      Prompt.password("password on #{peer} (#{purpose})").presence || raise Error.new("no password given")
     end
 
     # Runs *command* as root on *peer*. With *stdin* (the password line,
     # then the command's input), runs `sudo -S`; otherwise sudo prompts on a
     # terminal, or without one the password comes from a local dialog.
     private def sudo(peer : String, command : Array(String), stdin : String? = nil) : Int32
-      stdin ||= ask_password(peer, "sudo").try { |password| "#{password}\n" } unless terminal?
+      stdin ||= ask_password(peer, "sudo").try { |password| "#{password}\n" } unless Prompt.terminal?
       if stdin
         words = SUDO + %w(-S -p).push("").concat(command)
         return Process.run("ssh", SSH.args("-T", "--", peer, SSH.command(words)),
           input: IO::Memory.new(stdin), output: :inherit, error: :inherit).exit_code
       end
-      tty = terminal?
+      tty = Prompt.terminal?
       words = SUDO + (tty ? command : ["-n"].concat(command))
       Process.run("ssh", SSH.args(tty ? "-t" : "-T", "--", peer, SSH.command(words)),
         input: tty ? Process::Redirect::Inherit : Process::Redirect::Close, output: :inherit, error: :inherit).exit_code
