@@ -10,8 +10,14 @@ module SSHBridge
     # Environment variable that keeps the plain prompts when set to "0".
     SWITCH = "SSHBRIDGE_GUM"
 
-    # Exit status of a question the user canceled (Ctrl-C in gum).
+    # Exit status of a question the user canceled.
     CANCELED = 130
+
+    # Value `#pick` returns for its skip entry.
+    SKIP = "-"
+
+    # Width of text inputs; gum crashes measuring a terminal without a size.
+    WIDTH = 72
 
     @@executable : String?
     @@searched = false
@@ -33,11 +39,16 @@ module SSHBridge
       STDIN.tty? && STDOUT.tty?
     end
 
+    # Ends the program as canceled by the user.
+    def cancel : NoReturn
+      STDERR.puts "sshbridge: canceled"
+      exit CANCELED
+    end
+
     # Asks a yes/no *question*; Enter or end of input picks *default*.
     def confirm(question : String, default : Bool) : Bool
       if gum?
-        status = gum(["confirm", "--default=#{default}", "--", question], :inherit)
-        return status.success?
+        return gum(["confirm", "--default=#{default}", "--", question], :inherit).success?
       end
       print "#{question} #{default ? "[Y/n]" : "[y/N]"} "
       STDOUT.flush
@@ -56,15 +67,47 @@ module SSHBridge
 
     # Reads a password without echo, showing *label*; nil at end of input.
     def password(label : String) : String?
-      return capture(["input", "--password", "--prompt=#{label}: "]) if gum?
+      return capture(["input", "--password", "--width=#{WIDTH}", "--prompt=#{label}: "]) if gum?
       STDERR.print "#{label}: "
       STDIN.noecho(&.gets).tap { STDERR.puts }
     end
 
-    # Lets the user pick one of *options* under *header*; nil without gum.
-    def choose(header : String, options : Array(String)) : String?
+    # Lets the user pick one of *candidates* under *header*, the only one
+    # without asking. With *skip*, an entry labeled so comes first and picking
+    # it returns "". Nil without gum or when the user backs out.
+    def pick(header : String, candidates : Array(Completion::Candidate), skip : String? = nil) : String?
       return unless gum?
-      capture(["choose", "--header=#{header}", "--"] + options).presence
+      options = labels(candidates)
+      options.unshift("(#{skip})\t#{SKIP}") if skip
+      return if options.empty?
+      value = capture(["choose", "--header=#{header}", "--label-delimiter=\t", "--select-if-one", "--"] + options)
+      value == SKIP ? "" : value
+    end
+
+    # Lets the user pick any number of *candidates* (x or space toggles);
+    # nil without gum or when the user backs out.
+    def pick_many(header : String, candidates : Array(Completion::Candidate)) : Array(String)?
+      return unless gum?
+      return [] of String if candidates.empty?
+      capture(["choose", "--no-limit", "--header=#{header}", "--label-delimiter=\t", "--"] + labels(candidates))
+        .try(&.lines.reject(&.empty?))
+    end
+
+    # Reads a line of text under *header*; nil without gum or when the user
+    # backs out.
+    def input(header : String, placeholder : String = "") : String?
+      return unless gum?
+      capture(["input", "--width=#{WIDTH}", "--header=#{header}", "--placeholder=#{placeholder}"]).try(&.strip)
+    end
+
+    # "word  description" labels padded to one column, each followed by a tab
+    # and the word gum prints when it is picked.
+    private def labels(candidates : Array(Completion::Candidate)) : Array(String)
+      width = candidates.max_of?(&.word.size) || 0
+      candidates.map do |candidate|
+        label = candidate.description.presence.try { |text| "#{candidate.word.ljust(width)}  #{text}" } || candidate.word
+        "#{label}\t#{candidate.word}"
+      end
     end
 
     private def capture(args : Array(String)) : String?
@@ -72,13 +115,11 @@ module SSHBridge
       gum(args, output).success? ? output.to_s.chomp : nil
     end
 
+    # Runs gum on the terminal; Ctrl-C there cancels the whole command.
     private def gum(args : Array(String), output : Process::Stdio) : Process::Status
       path = executable || raise Error.new("gum is not installed")
       status = Process.run(path, args, input: :inherit, output: output, error: :inherit)
-      if status.exit_code? == CANCELED || status.signal_exit?
-        STDERR.puts "sshbridge: canceled"
-        exit CANCELED
-      end
+      cancel if status.exit_code? == CANCELED || status.signal_exit?
       status
     end
   end

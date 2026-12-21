@@ -22,8 +22,12 @@ touchpad with its peers (see Input sharing).
 - Optional: [gum](https://github.com/charmbracelet/gum) for nicer terminal
   prompts (sudo and pairing confirmations, `config edit`, the peer password
   of `login`/`reboot`, and picking a peer when several are paired and none
-  is named). Without a terminal, or with `SSHBRIDGE_GUM=0`, sshbridge uses
-  plain text prompts
+  is named). With gum, `sshbridge` without arguments opens a menu that picks
+  a command, its action, options and arguments, prints the command line and
+  runs it; a command missing a required argument asks for it instead of
+  failing. Esc or Ctrl-C cancels (exit 130). Without a terminal, or with
+  `SSHBRIDGE_GUM=0`, sshbridge uses plain text prompts, prints help without
+  arguments and exits 2 on a missing argument
 
 ## Install
 

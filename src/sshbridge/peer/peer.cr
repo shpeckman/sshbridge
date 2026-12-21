@@ -65,7 +65,7 @@ module SSHBridge
       return fetch(configured).name if configured
       return @peers.first_key if @peers.size == 1
       raise Error.new("no paired peers; pair first: sshbridge pair") if @peers.empty?
-      Prompt.choose("Which peer?", @peers.keys.sort).try { |name| return name }
+      Prompt.pick("Which peer?", @peers.keys.sort.map { |name| Completion::Candidate.new(name) }).presence.try { |name| return name }
       raise Error.new("which peer? #{names_list} (name one, or set 'peer:' in #{Paths.config_file})")
     end
 

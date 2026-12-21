@@ -117,6 +117,12 @@ module SSHBridge
       end
     end
 
+    # The values a positional of *kind* takes, for the interactive menu;
+    # empty for kinds that take free text or paths.
+    def values(kind : CLI::Arg, command : CLI::Command) : Array(Candidate)
+      kind.local_path? || kind.location? ? [] of Candidate : complete(kind, command, [] of String, "")
+    end
+
     private def complete(kind : CLI::Arg, command : CLI::Command, positionals : Array(String), current : String) : Array(Candidate)
       case kind
       in .peer?, .target? then filter(peers, current)
@@ -158,7 +164,8 @@ module SSHBridge
       [] of Candidate
     end
 
-    private def commands : Array(Candidate)
+    # The visible commands, described by their summaries.
+    def commands : Array(Candidate)
       CLI.visible.map { |command| Candidate.new(command.name, command.summary) }
     end
 
