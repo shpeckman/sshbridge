@@ -25,7 +25,8 @@ touchpad with its peers (see Input sharing).
   is named). With gum, `sshbridge` without arguments opens a menu that picks
   a command, its action, options and arguments, prints the command line and
   runs it; a command missing a required argument asks for it instead of
-  failing. Esc or Ctrl-C cancels (exit 130). Without a terminal, or with
+  failing. sudo's password, here and on peers (`login`, `reboot`), is asked
+  with gum too. Esc or Ctrl-C cancels (exit 130). Without a terminal, or with
   `SSHBRIDGE_GUM=0`, sshbridge uses plain text prompts, prints help without
   arguments and exits 2 on a missing argument
 

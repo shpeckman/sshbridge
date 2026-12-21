@@ -1,10 +1,11 @@
 module SSHBridge
   # :nodoc:
   #
-  # Graphical password prompts for sudo when no terminal is attached, as when
-  # a coding agent runs sshbridge. `#prepare` points `$SUDO_ASKPASS` at a
-  # helper such as ksshaskpass; `#sudo` and the release installer then call
-  # `sudo -A`, since sudo 1.9 ignores `$SUDO_ASKPASS` without it.
+  # Password prompts for sudo outside sudo's own: a dialog when no terminal
+  # is attached, as when a coding agent runs sshbridge, or a gum prompt on a
+  # gum terminal. `#prepare` points `$SUDO_ASKPASS` at the helper; `#sudo` and
+  # the release installer then call `sudo -A`, since sudo 1.9 ignores
+  # `$SUDO_ASKPASS` without it.
   module Askpass
     extend self
 
@@ -21,6 +22,10 @@ module SSHBridge
     # Environment variable that carries a password from `#feed` to its script.
     PASSWORD = "SSHBRIDGE_SUDO_PASSWORD"
 
+    # Environment variable that tells the release installer to use
+    # `$SUDO_ASKPASS` on a terminal too.
+    TERMINAL = "SSHBRIDGE_ASKPASS"
+
     # Whether a password has to come from a dialog: no terminal on stdin.
     def needed? : Bool
       !STDIN.tty?
@@ -35,17 +40,35 @@ module SSHBridge
 
     # Without a terminal, points sudo in this process's children at the
     # helper; returns false when sudo cannot ask for a password at all.
+    # On a gum terminal, points it at a script that asks with gum instead.
     def prepare : Bool
-      return true if !needed? || ENV.has_key?(PASSWORD)
+      return true if ENV.has_key?(PASSWORD)
+      return gum || true unless needed?
       path = helper || return false
       ENV["SUDO_ASKPASS"] = path
       true
     end
 
-    # Returns the sudo command: `sudo -A` without a terminal once `#prepare`
-    # or `#feed` set `$SUDO_ASKPASS`, else plain `sudo`.
+    # Returns the sudo command: `sudo -A` once `#prepare` or `#feed` set
+    # `$SUDO_ASKPASS` without a terminal, or `#prepare` chose gum; else plain
+    # `sudo`.
     def sudo : Array(String)
-      needed? && ENV.has_key?("SUDO_ASKPASS") ? ["sudo", "-A"] : ["sudo"]
+      (needed? || ENV.has_key?(TERMINAL)) && ENV.has_key?("SUDO_ASKPASS") ? ["sudo", "-A"] : ["sudo"]
+    end
+
+    # Points sudo at a script asking with gum on the terminal; false off a
+    # gum terminal.
+    private def gum : Bool
+      return false unless Prompt.gum? && (path = Prompt.executable)
+      script = Paths.runtime_dir / "askpass-gum"
+      Dir.mkdir_p(script.parent)
+      File.write(script, <<-SH, perm: 0o700)
+        #!/bin/sh
+        exec #{Process.quote(path)} input --password --width=#{Prompt::WIDTH} --prompt="${1:-Password: }" </dev/tty 2>/dev/tty
+        SH
+      ENV["SUDO_ASKPASS"] = script.to_s
+      ENV[TERMINAL] = "1"
+      true
     end
 
     # Points sudo in this process's children at *password*, which a peer

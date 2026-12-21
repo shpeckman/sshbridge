@@ -181,7 +181,7 @@ module SSHBridge
         puts "No terminal and no password dialog helper (install ksshaskpass); run this in a terminal"
         return false
       end
-      Prompt.confirm("Run them with sudo?", default: false)
+      Prompt.confirm("Run them with sudo?", default: false) && Askpass.prepare
     end
 
     private def unit_step : Step
