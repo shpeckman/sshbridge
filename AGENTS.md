@@ -73,7 +73,8 @@ it with `claude --plugin-dir plugin`.
 pi: extension `plugin/pi/sshbridge.ts` (context in the
 system prompt section `sshbridge`, footer status, tools `sshbridge_run` and
 `sshbridge_copy`, `/peer NAME|local` and `--peer NAME` remote mode overriding
-read/write/edit/bash/ls/find/grep and `!` commands, `/peers`, the shared guard
+read/write/edit/bash/ls/find/grep (those another extension provides stay
+its own and are blocked in remote mode) and `!` commands, `/peers`, the shared guard
 on bash) plus the `sshbridge` skill. `sshbridge context` prints one line per paired peer
 (`- NAME: USER@ADDRESS, ROUTE`, plus `, runs sshbridge X (this machine Y)` when
 the peer's LAN beacon reports another version) or nothing, and

@@ -257,7 +257,10 @@ pi gets:
   `edit`, `bash`, `ls`, `find` and `grep` tools, and `!` commands, to NAME;
   paths in your home mean the same place in NAME's home, and `bash` runs in
   NAME's copy of the working directory. `/peer local` ends it; `/peers` lists
-  the peers. `grep` needs `rg` on the peer, `find` uses `fd` when it is there;
+  the peers. `grep` needs `rg` on the peer, `find` uses `fd` when it is there.
+  A tool another extension already provides (pi-slate's `write` and `edit`,
+  say) stays that extension's and is blocked in remote mode, since it would
+  act on this machine; the agent uses `bash` or `sshbridge_copy` instead;
 - the same `sshbridge` skill and the same guard (`plugin/shared/guard.ts`).
 
 ```

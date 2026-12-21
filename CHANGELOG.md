@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.11.2] - 2026-12-21
+
+### Fixed
+
+- pi: leave tools other extensions own and block them in remote mode
+
 ## [0.11.1] - 2026-12-21
 
 ### Fixed
