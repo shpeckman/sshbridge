@@ -140,10 +140,23 @@ module SSHBridge
       version if release?(version)
     end
 
-    # Newest release on GitHub, nil when GitHub is unreachable.
+    # Newest release on GitHub whose files download, nil when GitHub is
+    # unreachable or the release is still being uploaded.
     def latest_release : String?
       output = IO::Memory.new
-      release_tag(output.to_s) if curl(["-o", "/dev/null", "-w", "%{url_effective}", "#{RELEASES}/latest"], output)
+      return unless curl(["-o", "/dev/null", "-w", "%{url_effective}", "#{RELEASES}/latest"], output)
+      release_tag(output.to_s).try { |version| version if ready?(version) }
+    end
+
+    # Files of release *version* the installer downloads.
+    def assets(version : String) : Array(String)
+      ["install.sh", "SHA256SUMS", "sshbridge-#{version}-linux-x86_64.tar.gz"]
+    end
+
+    # Whether every file in `#assets` downloads: CI uploads them after the
+    # release appears, and GitHub serves them a little later still.
+    private def ready?(version : String) : Bool
+      assets(version).all? { |name| curl(["-o", "/dev/null", "-r", "0-0", "#{RELEASES}/download/v#{version}/#{name}"]) }
     end
 
     # Stores the newest release; keeps the last record when GitHub is

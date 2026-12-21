@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.11.1] - 2026-12-21
+
+### Fixed
+
+- update: skip a release until its files download
+
 ## [0.11.0] - 2026-12-21
 
 ### Added
