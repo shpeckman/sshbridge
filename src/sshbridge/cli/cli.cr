@@ -72,7 +72,7 @@ module SSHBridge
         notes: "The window opens below this one; run, read, interrupt and close drive it.",
         flags: [Flag.new('T', "timeout", "SECONDS", "Seconds run waits for CMD (default: 60)")], args: [Arg::Choice], passthrough: 2, default: "open", peer: true,
         actions: [Action.new("open", "[PEER] [DIR]", [Arg::Peer, Arg::Text, Arg::None]),
-                  Action.new("run", "[-T SECONDS] [PEER] CMD...", [Arg::Peer, Arg::Text]),
+                  Action.new("run", "[-T SECONDS] [PEER] CMD...", [Arg::Peer, Arg::Text], 2),
                   Action.new("read", "[PEER]", [Arg::Peer, Arg::None]),
                   Action.new("interrupt", "[PEER]", [Arg::Peer, Arg::None]),
                   Action.new("close", "[PEER]", [Arg::Peer, Arg::None])],
@@ -144,6 +144,10 @@ module SSHBridge
     DEFAULT_LINES = 50
 
     def run(argv : Array(String)) : Nil
+      if argv.empty? && Prompt.gum?
+        argv = Menu.ask
+        Menu.echo(argv)
+      end
       name = argv.first? || "help"
       name = "help" if name.in?("-h", "--help")
       name = "version" if name == "--version"
@@ -152,12 +156,28 @@ module SSHBridge
         connect(name) if argv.size == 1 && Valid.name?(name) && PeerStore.load[name]?
         raise UsageError.new("unknown command '#{name}'.#{Format.suggest(name, visible.map(&.name) + PeerStore.load.peers.keys)}")
       end
-      if invocation = command.parse(argv[1..])
+      invocation = begin
+        command.parse(argv[1..]? || [] of String)
+      rescue ex : MissingArgument
+        raise ex unless Prompt.gum?
+        argv = Menu.fill(command, ex.args, ex.options)
+        Menu.echo(argv)
+        return run(argv)
+      end
+      if invocation
         command.call(invocation)
       else
         puts command.help(Format.color?)
       end
     rescue ex : UsageError
+      usage_error(ex)
+    rescue ex : Error | IO::Error | Socket::Error | File::Error
+      STDERR.puts "sshbridge: #{ex.message}"
+      exit 1
+    end
+
+    # Prints *ex* with the usage of its command and exits 2.
+    private def usage_error(ex : UsageError) : NoReturn
       STDERR.puts "sshbridge: #{ex.message}"
       if command = ex.command.try { |name| find(name) }
         if ex.action || command.actions.empty?
@@ -172,9 +192,6 @@ module SSHBridge
         STDERR.puts "See: sshbridge help"
       end
       exit 2
-    rescue ex : Error | IO::Error | Socket::Error | File::Error
-      STDERR.puts "sshbridge: #{ex.message}"
-      exit 1
     end
 
     def find(name : String) : Command?

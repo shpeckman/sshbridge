@@ -680,6 +680,40 @@ describe SSHBridge::Prompt do
 
   it "keeps plain prompts without a terminal" do
     SSHBridge::Prompt.gum?.should be_false
-    SSHBridge::Prompt.choose("Which peer?", %w(a b)).should be_nil
+    SSHBridge::Prompt.pick("Which peer?", %w(a b).map { |word| SSHBridge::Completion::Candidate.new(word) }).should be_nil
+    SSHBridge::Prompt.input("Path").should be_nil
+  end
+end
+
+describe SSHBridge::Menu do
+  command = ->(name : String) { SSHBridge::CLI.find(name).not_nil! }
+
+  it "derives positionals from a command's arguments" do
+    SSHBridge::Menu.slots(command.call("unpair"), nil).should eq [SSHBridge::Menu::Slot.new(SSHBridge::CLI::Arg::Peer, 1, false)]
+    SSHBridge::Menu.slots(command.call("pair"), nil).should eq [SSHBridge::Menu::Slot.new(SSHBridge::CLI::Arg::Target, 0, false)]
+    SSHBridge::Menu.slots(command.call("run"), nil).should eq [SSHBridge::Menu::Slot.new(SSHBridge::CLI::Arg::Peer, 1, false), SSHBridge::Menu::Slot.new(SSHBridge::CLI::Arg::Text, 1, true)]
+    SSHBridge::Menu.slots(command.call("cp"), nil).should eq [SSHBridge::Menu::Slot.new(SSHBridge::CLI::Arg::Location, 2, true)]
+    SSHBridge::Menu.slots(command.call("send"), nil).should eq [SSHBridge::Menu::Slot.new(SSHBridge::CLI::Arg::Peer, 1, false), SSHBridge::Menu::Slot.new(SSHBridge::CLI::Arg::LocalPath, 0, true)]
+    SSHBridge::Menu.slots(command.call("status"), nil).should be_empty
+  end
+
+  it "derives positionals from an action's arguments" do
+    dock = command.call("dock")
+    SSHBridge::Menu.slots(dock, dock.find_action("run")).should eq [SSHBridge::Menu::Slot.new(SSHBridge::CLI::Arg::Peer, 1, false), SSHBridge::Menu::Slot.new(SSHBridge::CLI::Arg::Text, 1, true)]
+    SSHBridge::Menu.slots(dock, dock.find_action("open")).should eq [SSHBridge::Menu::Slot.new(SSHBridge::CLI::Arg::Peer, 1, false), SSHBridge::Menu::Slot.new(SSHBridge::CLI::Arg::Text, 0, false)]
+    share = command.call("share")
+    SSHBridge::Menu.slots(share, share.find_action("add")).should eq [SSHBridge::Menu::Slot.new(SSHBridge::CLI::Arg::LocalPath, 0, false), SSHBridge::Menu::Slot.new(SSHBridge::CLI::Arg::Peer, 0, true)]
+    SSHBridge::Menu.slots(share, share.find_action("list")).should be_empty
+  end
+
+  it "builds command lines with the tail after --" do
+    SSHBridge::Menu::Line.new("run", nil, ["--detach"], ["mainframe", "make -j8"], 1).argv
+      .should eq ["run", "--detach", "mainframe", "--", "make -j8"]
+    SSHBridge::Menu::Line.new("share", "add", ["--name", "proj"], [] of String, nil).argv
+      .should eq ["share", "add", "--name", "proj"]
+  end
+
+  it "asks nothing without a terminal and keeps the usage error" do
+    expect_raises(SSHBridge::MissingArgument, "missing argument") { command.call("unpair").parse([] of String) }
   end
 end

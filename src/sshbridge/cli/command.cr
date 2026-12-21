@@ -15,6 +15,19 @@ module SSHBridge
   end
 
   # :nodoc:
+  #
+  # Too few positionals: carries what was parsed so the interactive menu can
+  # ask for the rest.
+  class MissingArgument < UsageError
+    getter args : Array(String)
+    getter options : Hash(String, String)
+
+    def initialize(command : String, @args, @options)
+      super("missing argument", command)
+    end
+  end
+
+  # :nodoc:
   module CLI
     # What a positional argument or flag value holds; drives shell completion.
     enum Arg
@@ -57,8 +70,9 @@ module SSHBridge
 
     # One form of a command that takes an action word first (`share add`).
     # *usage* omits the command and action names; *args* gives the kinds of
-    # the positionals after the action word, the last one repeating.
-    record Action, name : String, usage : String, args : Array(Arg) = [] of Arg do
+    # the positionals after the action word, the last one repeating unless it
+    # is `Arg::None`; the first *min* of them are required.
+    record Action, name : String, usage : String, args : Array(Arg) = [] of Arg, min : Int32 = 0 do
       def arg(index : Int32) : Arg
         args[index]? || args.last? || Arg::None
       end
@@ -157,6 +171,7 @@ module SSHBridge
         parser.parse(head)
         return if help
         positionals.concat(tail)
+        raise MissingArgument.new(name, positionals, options) if positionals.size < min
         check(positionals.size)
         Invocation.new(positionals, options)
       end
@@ -206,7 +221,6 @@ module SSHBridge
       end
 
       private def check(count : Int32) : Nil
-        raise UsageError.new("missing argument", name) if count < min
         max.try { |limit| raise UsageError.new("too many arguments", name) if count > limit }
       end
 

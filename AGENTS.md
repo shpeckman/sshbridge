@@ -214,6 +214,11 @@ local clone as a marketplace; use `claude --plugin-dir <clone>/plugin`.
 
 - With `gum` on PATH and a terminal on stdin and stdout, prompts use gum
   (`SSHBRIDGE_GUM=0` keeps plain text prompts); Ctrl-C in one exits 130.
+  There, `sshbridge` without arguments opens a menu of commands, and a
+  command missing a required argument asks for it; sudo passwords (local and
+  on peers) are asked with gum. Without a terminal
+  (agents) nothing changes: bare `sshbridge` prints help, a missing argument
+  exits 2.
   On a terminal, a command missing PEER with several peers paired and no
   `peer:` lets the user pick one; without a terminal it still fails with
   `which peer? ...`.

@@ -54,7 +54,7 @@ src=$tmp/$name
 sudo=
 if [ "$(id -u)" -ne 0 ]; then
   sudo=sudo
-  [ ! -t 0 ] && [ -n "${SUDO_ASKPASS:-}" ] && sudo="sudo -A"
+  [ -n "${SUDO_ASKPASS:-}" ] && { [ ! -t 0 ] || [ -n "${SSHBRIDGE_ASKPASS:-}" ]; } && sudo="sudo -A"
 fi
 share=$prefix/share
 $sudo install -D -m 755 "$src/sshbridge" "$prefix/bin/sshbridge"

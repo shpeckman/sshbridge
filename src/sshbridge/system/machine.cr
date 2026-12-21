@@ -231,7 +231,9 @@ module SSHBridge
     # then the command's input), runs `sudo -S`; otherwise sudo prompts on a
     # terminal, or without one the password comes from a local dialog.
     private def sudo(peer : String, command : Array(String), stdin : String? = nil) : Int32
-      stdin ||= ask_password(peer, "sudo").try { |password| "#{password}\n" } unless Prompt.terminal?
+      if stdin.nil? && (!Prompt.terminal? || (Prompt.gum? && !passwordless?(peer)))
+        stdin = ask_password(peer, "sudo").try { |password| "#{password}\n" }
+      end
       if stdin
         words = SUDO + %w(-S -p).push("").concat(command)
         return Process.run("ssh", SSH.args("-T", "--", peer, SSH.command(words)),
@@ -241,6 +243,11 @@ module SSHBridge
       words = SUDO + (tty ? command : ["-n"].concat(command))
       Process.run("ssh", SSH.args(tty ? "-t" : "-T", "--", peer, SSH.command(words)),
         input: tty ? Process::Redirect::Inherit : Process::Redirect::Close, output: :inherit, error: :inherit).exit_code
+    end
+
+    # Whether sudo on *peer* runs without asking for a password.
+    private def passwordless?(peer : String) : Bool
+      Process.run("ssh", SSH.args("-T", "--", peer, SSH.command(SUDO + %w(-n true))), output: :close, error: :close).success?
     end
 
     private def boot_id(peer : String) : String?
