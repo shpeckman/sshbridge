@@ -2,7 +2,9 @@
  * sshbridge for pi: the user's paired machines as context, footer status,
  * tools to run commands and copy files there, a guard for commands that need
  * a human, and remote mode (`/peer NAME`, `--peer NAME`) that sends pi's
- * read, write, edit, bash, ls, find and grep tools to a peer.
+ * read, write, edit, bash, ls, find and grep tools to a peer. A tool another
+ * extension already provides is left to it and blocked in remote mode, as it
+ * would act on this machine.
  *
  * Everything goes through the `sshbridge` binary, so paths in the local home
  * become the peer's home and connections are the daemon's persistent ones.
@@ -11,6 +13,7 @@
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { posix } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
 import {
 	type BashOperations,
@@ -351,7 +354,9 @@ export default function (pi: ExtensionAPI) {
 			await refresh(true);
 			if (!paired(name)) throw new Error(`'${name}' is not a paired peer; paired: ${peers.map((p) => p.name).join(", ") || "none"}`);
 			peer = name;
-			ctx.ui.notify(`pi's tools now run on ${name}`, "info");
+			const { reach, blocked } = remoteTools();
+			const note = blocked.length > 0 ? `; ${blocked.join(", ")} belong to other extensions and are blocked` : "";
+			ctx.ui.notify(`pi's ${reach.join(", ")} now run on ${name}${note}`, blocked.length > 0 ? "warning" : "info");
 		} else {
 			peer = undefined;
 			ctx.ui.notify("pi's tools run on this machine again", "info");
@@ -377,21 +382,52 @@ export default function (pi: ExtensionAPI) {
 		ls: (name: string) => createLsToolDefinition(cwd, { operations: lsOps(name) }),
 		find: (name: string) => createFindToolDefinition(cwd, { operations: findOps(name) }),
 	};
-	for (const [name, make] of Object.entries(remote) as [keyof typeof remote, (peer: string) => any][]) {
-		const tool = local[name] as any;
-		pi.registerTool({
-			...tool,
-			execute: (id: string, params: any, signal: AbortSignal | undefined, onUpdate: any, ctx: ExtensionContext) =>
-				(peer ? make(peer) : tool).execute(id, params, signal, onUpdate, ctx),
-		});
-	}
-	pi.registerTool({
-		...local.grep,
-		async execute(id, params, signal, onUpdate, ctx) {
-			if (!peer) return local.grep.execute(id, params, signal, onUpdate, ctx);
-			return { content: [{ type: "text", text: await grepOnPeer(peer, cwd, params, signal) }], details: undefined };
+	// Overrides, registered at session start for the names no other extension
+	// provides; pi reports two extensions registering one name at load.
+	const overrides = {
+		...Object.fromEntries(
+			(Object.entries(remote) as [keyof typeof remote, (peer: string) => any][]).map(([name, make]) => {
+				const tool = local[name] as any;
+				return [
+					name,
+					{
+						...tool,
+						execute: (id: string, params: any, signal: AbortSignal | undefined, onUpdate: any, ctx: ExtensionContext) =>
+							(peer ? make(peer) : tool).execute(id, params, signal, onUpdate, ctx),
+					},
+				];
+			}),
+		),
+		grep: {
+			...local.grep,
+			async execute(id: string, params: any, signal: AbortSignal | undefined, onUpdate: any, ctx: ExtensionContext) {
+				if (!peer) return local.grep.execute(id, params, signal, onUpdate, ctx);
+				return { content: [{ type: "text", text: await grepOnPeer(peer, cwd, params, signal) }], details: undefined };
+			},
 		},
-	});
+	} as Record<string, any>;
+	const self = fileURLToPath(import.meta.url);
+	// Override names another extension provides, with that extension's path.
+	const taken = new Map<string, string>();
+
+	function claimTools(): void {
+		const owners = new Map(pi.getAllTools().map((tool) => [tool.name, tool.sourceInfo.path]));
+		for (const [name, tool] of Object.entries(overrides)) {
+			const owner = owners.get(name);
+			if (owner && !owner.startsWith("builtin:") && owner !== self) {
+				taken.set(name, owner);
+				continue;
+			}
+			taken.delete(name);
+			if (owner !== self) pi.registerTool(tool);
+		}
+	}
+
+	// The override names that reach the peer, and those left to other extensions.
+	function remoteTools(): { reach: string[]; blocked: string[] } {
+		const names = Object.keys(overrides);
+		return { reach: names.filter((name) => !taken.has(name)), blocked: names.filter((name) => taken.has(name)) };
+	}
 
 	pi.registerTool({
 		name: "sshbridge_run",
@@ -495,6 +531,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_start", async (_event, ctx) => {
 		ui = ctx.hasUI ? ctx.ui : undefined;
+		claimTools();
 		await refresh(true);
 		const flag = pi.getFlag("peer") as string | undefined;
 		if (flag) await usePeer(flag, ctx).catch((error) => ctx.ui.notify((error as Error).message, "error"));
@@ -514,9 +551,13 @@ export default function (pi: ExtensionAPI) {
 		await refresh();
 		const lines = context ? [context] : [];
 		if (peer) {
+			const { reach, blocked } = remoteTools();
 			lines.push(
-				`Remote mode: read, write, edit, bash, ls, find and grep act on the peer ${peer}, not on this machine. ` +
+				`Remote mode: ${reach.join(", ")} act on the peer ${peer}, not on this machine. ` +
 					`Paths below ${homedir()} mean the same place below ${peer}'s home; bash runs in ${peer}'s copy of the working directory. ` +
+					(blocked.length > 0
+						? `${blocked.join(", ")} come from other extensions, would act on this machine and are blocked; use bash or sshbridge_copy for them. `
+						: "") +
 					"The user leaves remote mode with /peer local.",
 			);
 		}
@@ -528,6 +569,13 @@ export default function (pi: ExtensionAPI) {
 	pi.on("user_bash", () => (peer ? { operations: bashOps(peer) } : undefined));
 
 	pi.on("tool_call", async (event, ctx) => {
+		const owner = peer ? taken.get(event.toolName) : undefined;
+		if (owner) {
+			return {
+				block: true,
+				reason: `${event.toolName} belongs to ${owner} and acts on this machine, not on ${peer}; on ${peer} use bash (it runs there) or sshbridge_copy`,
+			};
+		}
 		if (!isToolCallEventType("bash", event)) return;
 		const verdict = guard(event.input.command, peers.map((p) => p.name));
 		if (!verdict || verdict.decision === "allow") return;
