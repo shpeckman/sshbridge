@@ -1,0 +1,34 @@
+{
+  "name": "sshbridge",
+  "version": "0.11.2",
+  "description": "Pairs your machines and manages OpenSSH keys, config and persistent connections between them",
+  "license": "MIT",
+  "formats": [
+    "tar.gz",
+    "run"
+  ],
+  "files": [
+    "bin/sshbridge",
+    "share/**"
+  ],
+  "entrypoint": "bin/sshbridge",
+  "excludes": [
+    ".git",
+    ".git/**",
+    "dist",
+    "dist/**"
+  ],
+  "dependencies": {
+    "bundle": false,
+    "files": []
+  },
+  "installer": {
+    "prefix": "/usr/local"
+  },
+  "actions": {
+    "pre-packaging": [
+      ["make", "stage-static"]
+    ],
+    "post-packaging": []
+  }
+}
